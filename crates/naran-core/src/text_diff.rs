@@ -2,12 +2,7 @@
 //! Lines are split at `\n` only (CodeMirror convention: `"a\n"` is 2 lines).
 //! Word level highlighting is done in the UI, only inside changed hunks.
 
-use std::ops::Range;
-
-#[cfg(test)]
-use imara_diff::diff;
-use imara_diff::intern::{InternedInput, Token};
-use imara_diff::{diff_with_tokens, Algorithm};
+use imara_diff::{Algorithm, Diff, InternedInput, Token};
 use serde::{Deserialize, Serialize};
 
 /// A changed region. Line numbers are 0-based, end exclusive.
@@ -88,15 +83,10 @@ pub fn diff_lines(a: &str, b: &str) -> DiffResult {
 /// Plain Histogram over the whole input (reference implementation for tests/benchmarks).
 #[cfg(test)]
 fn diff_plain<T>(input: &InternedInput<T>) -> Vec<[u32; 4]> {
-    let mut out = Vec::new();
-    diff(
-        Algorithm::Histogram,
-        input,
-        |before: Range<u32>, after: Range<u32>| {
-            out.push([before.start, before.end, after.start, after.end])
-        },
-    );
-    out
+    Diff::compute(Algorithm::Histogram, input)
+        .hunks()
+        .map(|h| [h.before.start, h.before.end, h.after.start, h.after.end])
+        .collect()
 }
 
 /// Histogram diff accelerated by anchoring.
@@ -153,6 +143,7 @@ fn diff_segmented<T>(input: &InternedInput<T>, mut emit: impl FnMut(u32, u32, u3
 
     let mut map = vec![u32::MAX; nt];
     let mut used: Vec<u32> = Vec::new();
+    let mut diff = Diff::default();
     let mut run = |a0: u32, a1: u32, b0: u32, b1: u32| {
         if a0 == a1 && b0 == b1 {
             return;
@@ -176,15 +167,15 @@ fn diff_segmented<T>(input: &InternedInput<T>, mut emit: impl FnMut(u32, u32, u3
             .iter()
             .map(&mut renumber)
             .collect();
-        diff_with_tokens(
-            Algorithm::Histogram,
-            &x,
-            &y,
-            next,
-            |r1: Range<u32>, r2: Range<u32>| {
-                emit(r1.start + a0, r1.end + a0, r2.start + b0, r2.end + b0)
-            },
-        );
+        diff.compute_with(Algorithm::Histogram, &x, &y, next);
+        for h in diff.hunks() {
+            emit(
+                h.before.start + a0,
+                h.before.end + a0,
+                h.after.start + b0,
+                h.after.end + b0,
+            );
+        }
         for &u in &used {
             map[u as usize] = u32::MAX;
         }
