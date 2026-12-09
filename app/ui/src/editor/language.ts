@@ -11,8 +11,11 @@ import { tags as t } from "@lezer/highlight";
 
 /** Above this many characters on either side, highlighting is switched off (see docs/06). */
 export const SYNTAX_MAX_CHARS = 2_000_000;
-/** Above this many lines on either side, highlighting is switched off. */
-export const SYNTAX_MAX_LINES = 50_000;
+/**
+ * Above this many lines on either side, highlighting is switched off. Provisional: chosen
+ * conservatively (30k lines parse in about 0.5s) because WebView2 has not been measured yet.
+ */
+export const SYNTAX_MAX_LINES = 30_000;
 
 export interface SyntaxSize {
   chars: number;
@@ -43,6 +46,15 @@ const SHEBANG_ALIASES: Record<string, string> = {
   powershell: "PowerShell",
 };
 
+/** Windows and tooling formats that language-data does not map: lowercase extension or file name -> language name. */
+const EXTRA_MATCHES: Record<string, string> = {
+  csproj: "XML", vbproj: "XML", fsproj: "XML", vcxproj: "XML", props: "XML", targets: "XML", xaml: "XML",
+  config: "XML", resx: "XML", manifest: "XML", nuspec: "XML", plist: "XML", wxs: "XML",
+  reg: "Properties files", gitignore: "Properties files", gitattributes: "Properties files",
+  editorconfig: "Properties files", gitmodules: "Properties files",
+  dockerfile: "Dockerfile", makefile: "Shell", gnumakefile: "Shell", mk: "Shell",
+};
+
 const baseName = (p: string) => p.slice(Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) + 1).replace(/\.exe$/i, "");
 
 /** Interpreter in `#!/usr/bin/env -S node --flag` or `#!/bin/bash` (lowercase, `python3` -> `python`), or null. */
@@ -69,8 +81,13 @@ export function detectLanguage(
   available: readonly LanguageDescription[] = languages,
 ): LanguageDescription | null {
   const name = path.split(/[\\/]/).pop() ?? path;
-  const byName = LanguageDescription.matchFilename(available, name);
+  // File names are case-insensitive on Windows (FOO.CPP, Main.RS, README.MD), so retry in lowercase.
+  const lower = name.toLowerCase();
+  const byName = LanguageDescription.matchFilename(available, name) ?? LanguageDescription.matchFilename(available, lower);
   if (byName) return byName;
+  const extra = EXTRA_MATCHES[lower] ?? EXTRA_MATCHES[lower.slice(lower.lastIndexOf(".") + 1)];
+  const byExtra = extra ? LanguageDescription.matchLanguageName(available, extra, false) : null;
+  if (byExtra) return byExtra;
   const interpreter = shebangInterpreter(firstLine);
   const alias = interpreter ? SHEBANG_ALIASES[interpreter] : undefined;
   return alias ? (LanguageDescription.matchLanguageName(available, alias, false) ?? null) : null;

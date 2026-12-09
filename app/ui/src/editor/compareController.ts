@@ -183,8 +183,11 @@ export class CompareController {
   private phrases = new Compartment();
   private lock = new Compartment();
   private whitespace = new Compartment();
-  private language = new Compartment();
-  private languageSupport: LanguageSupport | null = null;
+  /** One language compartment per pane: "a" is the left pane, "b" the right (or the unified) one. */
+  private languageA = new Compartment();
+  private languageB = new Compartment();
+  private supportA: LanguageSupport | null = null;
+  private supportB: LanguageSupport | null = null;
   /** Either document is above the highlight size limit (decided on every build). */
   private syntaxTooBig = false;
   /** Wraps `unifiedMergeView` so its collapse settings can be reconfigured in place. */
@@ -243,10 +246,9 @@ export class CompareController {
     const collapse = { margin: 3, minSize: this.opts.collapseMinLines };
 
     if (mode === "split") {
-      const ext = this.baseExtensions();
       this.mv = new MergeView({
-        a: { doc: left, extensions: ext },
-        b: { doc: right, extensions: ext },
+        a: { doc: left, extensions: this.baseExtensions("a") },
+        b: { doc: right, extensions: this.baseExtensions("b") },
         parent: this.parent,
         orientation: "a-b",
         highlightChanges: true,
@@ -263,7 +265,7 @@ export class CompareController {
         state: EditorState.create({
           doc: right,
           extensions: [
-            ...this.baseExtensions(),
+            ...this.baseExtensions("b"),
             // Accepting a chunk into the original (left) document is an effect, not a text
             // change of the view: record its inverse so Undo/Redo cover it.
             invertedEffects.of((tr) => {
@@ -340,7 +342,7 @@ export class CompareController {
     });
   }
 
-  private baseExtensions(): Extension[] {
+  private baseExtensions(side: "a" | "b"): Extension[] {
     return [
       lineNumbers(),
       highlightActiveLineGutter(),
@@ -353,7 +355,7 @@ export class CompareController {
       this.lock.of(lockExtension(this.locked)),
       this.theme.of(editorTheme(this.opts.fontSize, this.opts.dark)),
       this.whitespace.of(this.opts.showWhitespace ? highlightWhitespace() : []),
-      this.language.of(this.syntaxExtension()),
+      (side === "a" ? this.languageA : this.languageB).of(this.syntaxExtension(side)),
       this.phrases.of(EditorState.phrases.of(this.opts.phrases)),
       padField,
       staleGuard(() => this.stale, () => this.notifyStaleBlocked()),
@@ -603,19 +605,46 @@ export class CompareController {
     }
   }
 
-  private syntaxExtension(): Extension {
-    const on = this.opts.syntax !== false && !this.syntaxTooBig && this.languageSupport;
-    return on ? [this.languageSupport!, syntaxHighlighting(syntaxStyle)] : [];
+  private syntaxExtension(side: "a" | "b"): Extension {
+    const support = side === "a" ? this.supportA : this.supportB;
+    return this.opts.syntax !== false && !this.syntaxTooBig && support ? [support, syntaxHighlighting(syntaxStyle)] : [];
   }
 
   private applySyntax() {
-    for (const v of this.views()) v.dispatch({ effects: this.language.reconfigure(this.syntaxExtension()) });
+    if (this.mv) {
+      this.mv.a.dispatch({ effects: this.languageA.reconfigure(this.syntaxExtension("a")) });
+      this.mv.b.dispatch({ effects: this.languageB.reconfigure(this.syntaxExtension("b")) });
+    } else if (this.uv && this.override) {
+      this.uv.dispatch({ effects: this.languageB.reconfigure(this.syntaxExtension("b")) });
+      // The widgets of deleted lines are built once per chunk from the language of the state at
+      // that moment, so they only pick up a language change when the unified extension (and its
+      // chunk field) is rebuilt. Same approach as `setCollapse`.
+      this.rebuildUnified({ margin: 3, minSize: this.opts.collapseMinLines });
+    }
   }
 
-  /** Sets the language of both panes (null = plain text). Survives rebuilds of the views. */
-  setLanguage(support: LanguageSupport | null) {
-    if (this.dead || support === this.languageSupport) return;
-    this.languageSupport = support;
+  /** Drops and re-adds the unified extension with the current original document. */
+  private rebuildUnified(collapse: { margin: number; minSize: number }) {
+    const uv = this.uv!;
+    const orig = getOriginalDoc(uv.state);
+    this.building = true; // the original-doc field is absent between the two dispatches
+    try {
+      uv.dispatch({ effects: this.unified.reconfigure([]) });
+      uv.dispatch({ effects: this.unified.reconfigure(this.unifiedExtension(orig, collapse)) });
+    } finally {
+      this.building = false;
+    }
+    this.emit(true);
+  }
+
+  /**
+   * Sets the language of each pane (null = plain text). Survives rebuilds of the views. In the
+   * unified view only `right` is used, which also colors the deleted lines.
+   */
+  setLanguages(left: LanguageSupport | null, right: LanguageSupport | null) {
+    if (this.dead || (left === this.supportA && right === this.supportB)) return;
+    this.supportA = left;
+    this.supportB = right;
     this.applySyntax();
   }
 
@@ -646,15 +675,7 @@ export class CompareController {
       // The collapse state field keeps its old value across a reconfigure, so drop the whole
       // unified extension first and add it back with the current original document. Chunks are
       // rebuilt with the JS line diff; undo history of the view is untouched.
-      const orig = getOriginalDoc(this.uv.state);
-      this.building = true; // the original-doc field is absent between the two dispatches
-      try {
-        this.uv.dispatch({ effects: this.unified.reconfigure([]) });
-        this.uv.dispatch({ effects: this.unified.reconfigure(this.unifiedExtension(orig, collapse)) });
-      } finally {
-        this.building = false;
-      }
-      this.emit(true);
+      this.rebuildUnified(collapse);
     }
   }
 

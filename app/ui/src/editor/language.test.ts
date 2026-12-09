@@ -20,6 +20,22 @@ describe("language detection", () => {
     expect(name("util.py")).toBe("Python");
   });
 
+  it("ignores case (Windows file names)", () => {
+    expect(name("MAIN.RS")).toBe("Rust");
+    expect(name("FOO.CPP")).toBe("C++");
+    expect(name("README.MD")).toBe("Markdown");
+    expect(name("dockerfile")).toBe("Dockerfile");
+  });
+
+  it("maps common Windows and tooling formats", () => {
+    expect(name("App.csproj")).toBe("XML");
+    expect(name("MainWindow.XAML")).toBe("XML");
+    expect(name("web.config")).toBe("XML");
+    expect(name("settings.reg")).toBe("Properties files");
+    expect(name(".gitignore")).toBe("Properties files");
+    expect(name("Makefile")).toBe("Shell");
+  });
+
   it("returns null for plain or unknown files", () => {
     expect(name("notes.txt")).toBeNull();
     expect(name("LICENSE")).toBeNull();
@@ -93,7 +109,8 @@ describe("controller", () => {
     const hunks = diffLinesWith(a, b, NO_DIFF_OPTIONS);
     c.build("split", a, b, hunks, true);
     const plain = styled(parent);
-    c.setLanguage(await loadJs());
+    const js = await loadJs();
+    c.setLanguages(js, js);
     const withSyntax = styled(parent);
     expect(withSyntax).toBeGreaterThan(plain);
     c.build("unified", a, b, hunks, false);
@@ -107,9 +124,40 @@ describe("controller", () => {
     c.destroy();
   });
 
+  it("colors each pane with its own language", async () => {
+    const { c, parent } = make();
+    const rs = (await loadLanguage(detectLanguage("a.rs")!))!;
+    const a = 'let x = 1; // c\nfn y() {}';
+    const b = 'const x = 1; // c\nfn y() {}';
+    c.build("split", a, b, diffLinesWith(a, b, NO_DIFF_OPTIONS), true);
+    const count = (cls: string) => parent.querySelectorAll(`${cls} .cm-line span[class]`).length;
+    const [plainA, plainB] = [count(".cm-merge-a"), count(".cm-merge-b")];
+    c.setLanguages(rs, null);
+    expect(count(".cm-merge-a")).toBeGreaterThan(plainA);
+    expect(count(".cm-merge-b")).toBe(plainB);
+    c.destroy();
+  });
+
+  it("colors deleted lines of the unified view when the language arrives late and when it is switched off", async () => {
+    const { c, parent } = make();
+    const a = "const a = 1;\nconst gone = 2;\nconst c = 3;";
+    const b = "const a = 1;\nconst c = 3;";
+    c.build("unified", a, b, diffLinesWith(a, b, NO_DIFF_OPTIONS), true);
+    const deleted = () => parent.querySelectorAll(".cm-deletedChunk span[class]").length;
+    const plain = deleted();
+    c.setLanguages(null, await loadJs());
+    const colored = deleted();
+    expect(colored).toBeGreaterThan(plain);
+    c.setSyntax(false);
+    expect(deleted()).toBe(plain);
+    c.setSyntax(true);
+    expect(deleted()).toBe(colored);
+    c.destroy();
+  });
+
   it("does not highlight, and reports it, when a document is too large", async () => {
     const { c } = make();
-    c.setLanguage(await loadJs());
+    c.setLanguages(await loadJs(), await loadJs());
     const big = "a\n".repeat(SYNTAX_MAX_LINES + 5);
     c.build("unified", big, big, [], true);
     expect(c.syntaxDisabledBySize).toBe(true);

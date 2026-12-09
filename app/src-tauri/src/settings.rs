@@ -466,6 +466,24 @@ mod tests {
     }
 
     #[test]
+    fn syntax_highlight_round_trip_and_wrong_type() {
+        let (s, lossy) = Settings::from_value(&serde_json::json!({"syntaxHighlight": false}));
+        assert!(!lossy);
+        assert!(!s.syntax_highlight);
+        let (s, lossy) = Settings::from_value(&serde_json::json!({"syntaxHighlight": "off"}));
+        assert!(lossy);
+        assert!(s.syntax_highlight);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let saved = Settings {
+            syntax_highlight: false,
+            ..Settings::default()
+        };
+        save_to(&path, &saved).unwrap();
+        assert_eq!(load_from(&path), saved);
+    }
+
+    #[test]
     fn legacy_differences_filter_excludes_pending() {
         let mut saved = serde_json::json!({
             "folderStatuses": ["different", "leftOnly", "rightOnly", "typeMismatch", "error", "pending"]

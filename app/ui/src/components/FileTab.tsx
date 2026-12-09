@@ -199,21 +199,20 @@ export function FileTab({ tab, active }: Props) {
   useEffect(() => {
     ctrl?.setSyntax(syntax);
   }, [ctrl, syntax]);
-  // Language by file name (right side first, then left), then by shebang; loaded on demand.
-  // The controller keeps the language across rebuilds (mode and option switches).
+  // Each side gets its language from its own file name, then its shebang; loaded on demand.
+  // The controller keeps the languages across rebuilds (mode and option switches). The status
+  // bar only names a language once it has actually loaded.
   useEffect(() => {
     if (!ctrl || phase !== "ready") return;
     let stale = false;
-    const text = built.current?.right ?? "";
-    const firstLine = text.slice(0, Math.max(0, text.indexOf("\n"))) || text.slice(0, 200);
-    const desc = detectLanguage(tab.right, firstLine) ?? detectLanguage(tab.left, firstLine);
-    setLangName(desc?.name ?? null);
-    if (!desc) {
-      ctrl.setLanguage(null);
-      return;
-    }
-    void loadLanguage(desc).then((support) => {
-      if (!stale) ctrl.setLanguage(support);
+    const first = (text = "") => text.slice(0, Math.max(0, text.indexOf("\n")) || 200).slice(0, 200);
+    const descL = detectLanguage(tab.left, first(built.current?.left));
+    const descR = detectLanguage(tab.right, first(built.current?.right));
+    setLangName(null);
+    void Promise.all([descL && loadLanguage(descL), descR && loadLanguage(descR)]).then(([l, r]) => {
+      if (stale) return;
+      ctrl.setLanguages(l || null, r || null);
+      setLangName((r && descR?.name) || (l && descL?.name) || null);
     });
     return () => {
       stale = true;
