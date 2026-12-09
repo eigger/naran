@@ -31,3 +31,35 @@ export function formatDate(ms: number | null): string {
 export function errorMessage(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
 }
+
+/** Shortens a long path to about `max` characters, keeping the root and the trailing segments. */
+export function shortenPath(p: string, max = 52): string {
+  if (p.length <= max) return p;
+  const sep = p.includes("\\") ? "\\" : "/";
+  const parts = p.split(/[\\/]/);
+  if (parts.length < 3) return "…" + p.slice(p.length - (max - 1));
+  const head = parts[0] === "" ? sep + (parts[1] ?? "") : parts[0];
+  const tail: string[] = [];
+  let used = head.length + 3;
+  for (let i = parts.length - 1; i > 0; i--) {
+    const cost = parts[i].length + 1;
+    if (tail.length > 0 && used + cost > max) break;
+    tail.unshift(parts[i]);
+    used += cost;
+  }
+  const out = `${head}${sep}…${sep}${tail.join(sep)}`;
+  return out.length < p.length ? out : p;
+}
+
+/** Locale aware relative time such as "3분 전" / "3 minutes ago". */
+export function relativeTime(ms: number, now: number, locale: string): string {
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  const sec = Math.round((Math.min(ms, now) - now) / 1000); // never "in the future"
+  const abs = Math.abs(sec);
+  if (abs < 45) return rtf.format(0, "second");
+  if (abs < 3600) return rtf.format(Math.round(sec / 60), "minute");
+  if (abs < 86400) return rtf.format(Math.round(sec / 3600), "hour");
+  if (abs < 86400 * 30) return rtf.format(Math.round(sec / 86400), "day");
+  if (abs < 86400 * 365) return rtf.format(Math.round(sec / (86400 * 30)), "month");
+  return rtf.format(Math.round(sec / (86400 * 365)), "year");
+}

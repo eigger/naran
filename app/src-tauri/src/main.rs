@@ -4,6 +4,7 @@
 mod cli;
 mod commands;
 mod finder;
+mod recent;
 mod settings;
 mod updater;
 mod watcher;
@@ -130,6 +131,11 @@ fn main() {
             commands::cancel_job,
             commands::get_settings,
             commands::set_settings,
+            commands::get_recent,
+            commands::paths_exist,
+            commands::record_recent,
+            commands::remove_recent,
+            commands::clear_recent,
             commands::finder_action_status,
             commands::install_finder_action,
             commands::uninstall_finder_action,

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { onFileDrop, pickPath } from "../ipc/api";
+import { api, onFileDrop, pickPath } from "../ipc/api";
+import type { RecentEntry, RecentItem } from "../ipc/types";
 import { useStore, type Tab } from "../store";
+import { basename, relativeTime, shortenPath } from "../util";
 import styles from "./Welcome.module.css";
 
 type Props = { tab: Extract<Tab, { kind: "welcome" }> };
@@ -8,6 +10,20 @@ type Props = { tab: Extract<Tab, { kind: "welcome" }> };
 export function Welcome({ tab }: Props) {
   const t = useStore((s) => s.t);
   const openPair = useStore((s) => s.openPair);
+  const askConfirm = useStore((s) => s.askConfirm);
+  const lang = useStore((s) => s.lang());
+  const toast = useStore((s) => s.toast);
+  const [recent, setRecent] = useState<RecentItem[]>([]);
+  const leftInput = useRef<HTMLInputElement>(null);
+  // Guards against stale responses: bumped by every load and every local change.
+  const recentSeq = useRef(0);
+  const lastLoad = useRef(0);
+  // Only loads bump this: the existence results of a superseded load are dropped.
+  const loadSeq = useRef(0);
+  // Last known existence per entry, so a reload does not flash every entry as present.
+  const missingByKey = useRef(new Map<string, boolean>());
+  // Pending remove/clear writes, so a reload never reads the file before they land.
+  const recentWrites = useRef<Promise<unknown>>(Promise.resolve());
   const [left, setLeft] = useState(tab.left);
   const [right, setRight] = useState(tab.right);
   const [over, setOver] = useState(false);
@@ -43,6 +59,67 @@ export function Welcome({ tab }: Props) {
     };
   }, []);
 
+  // Reload the history on mount and whenever the window regains focus (a folder comparison opens
+  // in its own window, which records its entry there).
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      const seq = ++recentSeq.current;
+      const gen = ++loadSeq.current;
+      const keyOf = (e: RecentEntry) => `${e.kind}|${e.left}|${e.right}`;
+      lastLoad.current = Date.now();
+      try {
+        await recentWrites.current;
+        const entries: RecentEntry[] = await api.getRecent();
+        if (!alive || seq !== recentSeq.current) return;
+        setRecent(entries.map((e) => ({ ...e, missing: missingByKey.current.get(keyOf(e)) ?? false })));
+        // Existence is checked after the list is visible: a slow drive must not delay it.
+        const paths = entries.flatMap((e) => [e.left, e.right]);
+        const exists = await api.pathsExist(paths);
+        if (!alive || gen !== loadSeq.current) return;
+        // Merge by key: entries removed meanwhile simply do not match any more.
+        const next = new Map<string, boolean>();
+        entries.forEach((e, i) => next.set(keyOf(e), !(exists[2 * i] && exists[2 * i + 1])));
+        missingByKey.current = next;
+        setRecent((list) => list.map((item) => ({ ...item, missing: next.get(keyOf(item)) ?? item.missing })));
+      } catch {
+        /* history is best effort */
+      }
+    };
+    const onFocus = () => {
+      if (Date.now() - lastLoad.current > 400) void load();
+    };
+    void load();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, []);
+
+  const openRecent = (item: RecentItem) => {
+    if (item.missing) {
+      toast(`${t("recent.missing")}: ${basename(item.left)} ↔ ${basename(item.right)}`, "error");
+      return;
+    }
+    void openPair(item.left, item.right, tab.id);
+  };
+  const removeRecent = (item: RecentItem) => {
+    recentSeq.current++;
+    setRecent((list) => list.filter((x) => x !== item));
+    recentWrites.current = recentWrites.current
+      .then(() => api.removeRecent(item.kind, item.left, item.right))
+      .catch(() => {});
+  };
+  const clearRecent = async () => {
+    if (!(await askConfirm(t("recent.confirmClear"), { safeDefault: true, okLabel: t("recent.clearOk") }))) return;
+    recentSeq.current++;
+    setRecent([]);
+    recentWrites.current = recentWrites.current.then(() => api.clearRecent()).catch(() => {});
+    // The focused "clear" button disappears with the list; keep keyboard focus in the form.
+    leftInput.current?.focus();
+  };
+
   const browse = async (side: "left" | "right", directory: boolean) => {
     const p = await pickPath(directory);
     if (p) (side === "left" ? setLeft : setRight)(p);
@@ -54,6 +131,7 @@ export function Welcome({ tab }: Props) {
     <div className={styles.row}>
       <label className={styles.label}>{t(side === "left" ? "welcome.left" : "welcome.right")}</label>
       <input
+        ref={side === "left" ? leftInput : undefined}
         className={`input ${styles.path}`}
         value={value}
         placeholder={t("welcome.placeholder")}
@@ -91,6 +169,54 @@ export function Welcome({ tab }: Props) {
             {t("welcome.compare")}
           </button>
         </div>
+        {recent.length > 0 && (
+          <section className={styles.recent} aria-label={t("recent.title")}>
+            <div className={styles.recentHead}>
+              <h2>{t("recent.title")}</h2>
+              <button className="btn" onClick={() => void clearRecent()}>{t("recent.clear")}</button>
+            </div>
+            <ul className={styles.list}>
+              {recent.map((item) => {
+                const l = basename(item.left);
+                const r = basename(item.right);
+                const names = l === r ? l : `${l} ↔ ${r}`;
+                const full = `${item.left}\n${item.right}`;
+                const now = Date.now();
+                return (
+                  <li key={`${item.kind}|${item.left}|${item.right}`} className={styles.item}>
+                    <button
+                      className={`${styles.open} ${item.missing ? styles.missing : ""}`}
+                      aria-disabled={item.missing}
+                      title={item.missing ? `${t("recent.missingHint")}\n${full}` : full}
+                      onClick={() => openRecent(item)}
+                    >
+                      <span className={styles.icon} role="img" aria-label={t(item.kind === "folder" ? "recent.folder" : "recent.file")}>
+                        {item.kind === "folder" ? "📁" : "📄"}
+                      </span>
+                      <span className={styles.text}>
+                        <span className={styles.names}>{names}</span>
+                        <span className={styles.paths}>
+                          {shortenPath(item.left)} ↔ {shortenPath(item.right)}
+                        </span>
+                      </span>
+                      <span className={styles.when}>
+                        {item.missing ? t("recent.missing") : relativeTime(item.openedMs, now, lang)}
+                      </span>
+                    </button>
+                    <button
+                      className={`btn icon ${styles.remove}`}
+                      title={t("recent.remove")}
+                      aria-label={`${t("recent.remove")}: ${names}`}
+                      onClick={() => removeRecent(item)}
+                    >
+                      ×
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
       </div>
     </div>
   );

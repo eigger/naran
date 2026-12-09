@@ -6,3 +6,18 @@
 .label { width: 48px; color: var(--fg-muted); }
 .path { flex: 1; min-width: 0; font-family: var(--font-mono); height: 32px; }
 .actions { display: flex; justify-content: flex-end; margin-top: 20px; }
+.recent { margin-top: 28px; border-top: 1px solid var(--border); padding-top: 16px; }
+.recentHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.recentHead h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; }
+.item { display: flex; align-items: center; gap: 4px; }
+.open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 0; border-radius: var(--radius); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.open:hover, .open:focus-visible { background: var(--bg-hover); }
+.open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.missing { opacity: 0.55; cursor: default; }
+.icon { flex: none; font-size: 16px; }
+.text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.names { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.paths { color: var(--fg-muted); font-family: var(--font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.when { flex: none; color: var(--fg-muted); font-size: 12px; }
+.remove { flex: none; color: var(--fg-muted); }

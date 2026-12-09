@@ -85,6 +85,10 @@ UI와 완전히 분리된 엔진입니다. 나중에 CLI 전용 도구나 다른
 | `watch_files` | 탭 ID, 호출 번호, 경로 목록 | 없음 (빈 목록이면 그 탭의 감시 중지) |
 | `clear_file_watches` | 없음 | 없음 (모든 감시 해제, UI 시작 시 호출) |
 | `get_settings` / `set_settings` | 설정 | 설정 |
+| `get_recent` | - | 최근 비교 목록 (존재 여부는 `paths_exist`로 따로 확인해 느린 드라이브가 목록을 막지 않음) |
+| `record_recent` / `remove_recent` | 종류, left, right | - |
+| `clear_recent` | - | - |
+| `paths_exist` | 경로 목록 | 경로별 존재 여부 (병렬, 1.5초 제한. 응답 없는 경로는 존재로 간주) |
 
 ### Events (백엔드 → 프론트, 알림)
 
@@ -137,7 +141,7 @@ UI와 완전히 분리된 엔진입니다. 나중에 CLI 전용 도구나 다른
 | 데이터 | 위치 |
 |---|---|
 | 설정 | `%APPDATA%\Naran\settings.json` (Sparse Package + `win32App` 동작이라 경로 가상화 없음) |
-| 최근 기록 | `%APPDATA%\Naran\recent.json` |
+| 최근 비교 기록 | `%APPDATA%\Naran\recent.json` (설정과 같은 폴더, 원자적 쓰기, 최대 20개. 이 PC 밖으로 보내지 않음. `recent.lock`으로 프로세스 간 직렬화. 경로는 끝 구분자와 `\\?\` 접두사를 정리해 저장하고 Windows에서는 대소문자 무시로 비교. 깨졌거나 읽을 수 없는 항목뿐인 파일은 `recent.json.bak`에 한 번 복사하고 빈 목록으로 시작, 그 밖의 읽기 오류(공유 위반 등)는 덮어쓰지 않음) |
 
 > 설치 폴더가 `%LOCALAPPDATA%\Naran`(Tauri 기본)이므로, 사용자 데이터는 설치 폴더와 섞이지 않게 `%APPDATA%\Naran`에 둡니다 ([Spike 3](../spikes/03-installer/RESULT.md)).
 | 셸 확장 상태 (왼쪽 선택) | 셸 확장 자체에서 관리 ([05 문서](05-shell-integration.md#왼쪽-선택-상태-저장) 참고) |
