@@ -3,6 +3,7 @@
 
 mod cli;
 mod commands;
+mod finder;
 mod settings;
 mod updater;
 
@@ -27,6 +28,13 @@ fn launch_folder(req: &cli::OpenRequest) -> std::io::Result<()> {
 }
 
 fn main() {
+    // Finder Quick Action requests only touch a small state file: handle them before the runtime
+    // lock and the Tauri builder so they return instantly (a comparison re-executes normally).
+    // args_os: an unpaired surrogate in a path must not panic the launcher.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if finder::run(&args) {
+        return;
+    }
     let runtime_lock = updater::lock_running_app();
     if let Err(error) = &runtime_lock {
         eprintln!("Could not acquire the Naran runtime lock: {error}");
@@ -34,8 +42,6 @@ fn main() {
             return;
         }
     }
-    // args_os: an unpaired surrogate in a path must not panic the launcher.
-    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     let cwd = std::env::current_dir().unwrap_or_default();
     let initial = cli::parse_args(&args, &cwd);
     let folder_window = args.iter().any(|arg| arg == FOLDER_WINDOW_FLAG)
@@ -119,6 +125,9 @@ fn main() {
             commands::cancel_job,
             commands::get_settings,
             commands::set_settings,
+            commands::finder_action_status,
+            commands::install_finder_action,
+            commands::uninstall_finder_action,
             updater::can_self_update,
             updater::open_releases_page,
             updater::check_update,

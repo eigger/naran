@@ -61,9 +61,9 @@
   - [ ] README 설치 안내(Gatekeeper 우회, AppImage 실행, NVIDIA 흰 화면)와 이슈 템플릿
   - 지원 기준: Ubuntu 22.04 / Debian 12 이상 (WebKitGTK 4.1)
   - **운영**: 출시 전 실기기 검증 없이 공개하고, 문제는 사용하면서 고칩니다. 이슈에는 OS, 배포판, GPU 정보를 받습니다.
-- **3단계. 파일 관리자 통합** (결정 대기)
-  - [ ] macOS: Services / Quick Action
-  - [ ] Linux: Nautilus, Dolphin
+- **3단계. 파일 관리자 통합**
+  - [x] macOS: Finder 빠른 동작 ([D-011](00-decisions.md#d-011-macos-finder-통합-빠른-동작), 이 PR). 앱 설정에서 설치
+  - [ ] Linux: Nautilus, Dolphin (결정 대기)
 
 ## 위험 요소
 

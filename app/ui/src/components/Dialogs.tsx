@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useStore } from "../store";
 import type { Settings } from "../ipc/types";
 import styles from "./Dialogs.module.css";
+import { FinderSettings } from "./FinderSettings";
 import { UpdateSettings } from "./UpdateSettings";
 
 export function Toasts() {
@@ -102,6 +103,7 @@ function SettingsPanel() {
         <label>{t("settings.exclude")}</label>
         <input className="input" value={exclude} onChange={(e) => setExclude(e.target.value)} onBlur={commitExclude} />
       </div>
+      <FinderSettings />
       <UpdateSettings />
       <div className={styles.actions}>
         <button className="btn primary" onClick={() => { commitExclude(); close(); }}>{t("common.close")}</button>

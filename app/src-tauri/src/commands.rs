@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::cli::{self, OpenRequest, RequestKind};
+use crate::finder;
 use crate::settings::{self, Settings};
 
 /// Minimum spacing between `folder-progress` events.
@@ -309,6 +310,41 @@ pub async fn set_settings(
     patch: serde_json::Map<String, serde_json::Value>,
 ) -> Result<Settings, Error> {
     blocking(move || settings::update(patch)).await
+}
+
+/// Runs blocking work whose error is a plain message for the UI.
+async fn blocking_message<T, F>(f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .unwrap_or_else(|_| Err("background task panicked".into()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinderStatus {
+    installed: bool,
+}
+
+/// macOS only: whether the Finder Quick Action for this app binary is installed.
+#[tauri::command]
+pub async fn finder_action_status() -> Result<FinderStatus, String> {
+    blocking_message(|| finder::status().map(|installed| FinderStatus { installed })).await
+}
+
+/// macOS only: writes the Quick Action into `~/Library/Services` in the given UI language.
+#[tauri::command]
+pub async fn install_finder_action(language: String) -> Result<(), String> {
+    blocking_message(move || finder::install(&language)).await
+}
+
+/// macOS only: removes the Quick Action (both language names).
+#[tauri::command]
+pub async fn uninstall_finder_action() -> Result<(), String> {
+    blocking_message(finder::uninstall).await
 }
 
 #[cfg(test)]

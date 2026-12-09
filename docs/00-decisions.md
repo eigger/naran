@@ -12,7 +12,8 @@
 | D-006 | 2026-12-09 | 설치 방식: **설치 프로그램(setup.exe) + Sparse Package로 패키지 ID 부여** | 확정 (D-004에서 파생) |
 | D-007 | 2026-12-09 | 코드 서명: **자체 서명 인증서**, 키는 **GitHub Secrets + 오프라인 백업** | 확정 |
 | D-008 | 2026-12-09 | "앱 확장" 첫 메뉴 표시: **자동으로 켜지 않고, 설치 마지막에 물어본 뒤 Windows 설정 페이지를 열어 안내** | 확정 |
-| D-009 | 2026-12-09 | Linux·macOS 빌드 지원 시작 (1단계): Windows 11이 주 플랫폼, 나머지는 앱 자체의 빌드·실행만 | 일부 대체됨 (D-010), 파일 관리자 통합은 결정 대기 |
+| D-009 | 2026-12-09 | Linux·macOS 빌드 지원 시작 (1단계): Windows 11이 주 플랫폼, 나머지는 앱 자체의 빌드·실행만 | 일부 대체됨 (D-010), macOS 파일 관리자 통합은 D-011로 확정, Linux는 결정 대기 |
+| D-011 | 2026-12-09 | macOS Finder 통합: **Automator 빠른 동작(Quick Action)**, 앱 설정에서 `~/Library/Services`에 설치 | 확정 |
 | D-010 | 2026-12-09 | macOS·Linux 배포(2단계): 같은 GitHub Release에 올리고, 실기기 사전 검증과 Spike 4는 하지 않음, 공증 안 함 | 확정 |
 
 ---
@@ -140,7 +141,7 @@ D-005를 일부 대체합니다. 지원 범위를 단계로 나누어 넓힙니�
 
 | 항목 | 후보 |
 |---|---|
-| macOS 파일 관리자 통합 | Services / Quick Action |
+| ~~macOS 파일 관리자 통합~~ | ~~Services / Quick Action~~ → [D-011](#d-011-macos-finder-통합-빠른-동작)에서 빠른 동작으로 확정 |
 | Linux 파일 관리자 통합 | Nautilus, Dolphin 확장 |
 
 배포, 서명, 자동 업데이트는 [D-010](#d-010-macoslinux-배포-2단계)에서 확정했습니다.
@@ -176,4 +177,14 @@ Windows와 같은 GitHub Release에 올립니다 (D-004).
 
 ### 여전히 결정 대기
 
-macOS·Linux 파일 관리자 통합(3단계)은 D-009의 결정 대기 표를 따릅니다.
+macOS 파일 관리자 통합은 [D-011](#d-011-macos-finder-통합-빠른-동작)에서 확정했습니다. Linux 파일 관리자 통합(3단계)은 D-009의 결정 대기 표를 따릅니다.
+
+## D-011. macOS Finder 통합: 빠른 동작
+
+D-009의 "결정 대기" 중 macOS 파일 관리자 통합을 확정합니다.
+
+- **방식**: Automator **빠른 동작(Quick Action)**을 앱 설정에서 `~/Library/Services`에 설치합니다.
+- **이유**: Apple Developer ID가 없습니다. Finder Sync 확장(첫 메뉴에 표시)은 샌드박스 앱 확장이 필요하고, Tauri가 지원하지 않는 별도 번들링과 안정적인 서명이 있어야 합니다. NSServices는 같은 하위 메뉴 위치를 주지만 Objective-C 브리지와 새 crate 등 코드가 더 많이 듭니다.
+- **결과**: 메뉴는 우클릭 → **빠른 동작** 아래에 표시됩니다 (Windows의 "앱 확장" 기본 상태와 비슷합니다). 동작 규칙은 [05 문서](05-shell-integration.md#macos-finder-빠른-동작)를 따릅니다.
+- **다시 검토할 조건**: Developer ID를 구입하면 Finder Sync를 다시 검토합니다.
+- **Linux 파일 관리자 통합**은 계속 결정 대기입니다 (필요할 때 정합니다).
