@@ -34,10 +34,24 @@ Write-Utf8NoBom $bat (@(
 ) -join "`r`n")
 
 Write-Host "Building NaranShell.dll $Version ($Configuration) ..."
-# Child process; stdout+stderr of cmd go to the log file (not through PowerShell).
-$p = Start-Process -FilePath cmd.exe -ArgumentList "/c `"`"$bat`" > `"$log`" 2>&1`"" -Wait -PassThru -NoNewWindow
+# cmd waits for cl.exe. Wait for cmd itself so background MSVC helpers cannot hold up the build.
+$processInfo = New-Object System.Diagnostics.ProcessStartInfo
+$processInfo.FileName = 'cmd.exe'
+$processInfo.Arguments = "/d /c `"`"$bat`" > `"$log`" 2>&1`""
+$processInfo.UseShellExecute = $false
+$processInfo.CreateNoWindow = $true
+$p = [System.Diagnostics.Process]::Start($processInfo)
+try {
+    if (-not $p.WaitForExit(180000)) {
+        $p.Kill()
+        throw "NaranShell build timed out. See $log"
+    }
+    $exitCode = $p.ExitCode
+} finally {
+    $p.Dispose()
+}
 Get-Content $log -Encoding Default | Select-Object -Last 15   # ANSI code page = what cl.exe/link.exe write (VSLANG=1033 above makes cl messages English)
-if ($p.ExitCode -ne 0 -or -not (Test-Path $dll)) { throw "NaranShell build failed (exit $($p.ExitCode)). See $log" }
+if ($exitCode -ne 0 -or -not (Test-Path $dll)) { throw "NaranShell build failed (exit $exitCode). See $log" }
 
 $sz = [int]((Get-Item $dll).Length / 1KB)
 Write-Host "OK: $dll ($sz KB)"
