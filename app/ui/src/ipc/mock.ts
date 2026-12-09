@@ -59,6 +59,9 @@ export const mock = {
         const l = sample("a"), r = sample("b");
         return { left: l, right: r, hunks: lcsHunks(l.text, r.text), stats: { hunks: 1, added: 1, removed: 1 }, identical: null } as T;
       }
+      case "file_fingerprint": return "mock" as T;
+      case "watch_files": return undefined as T;
+      case "clear_file_watches": return undefined as T;
       case "diff_text": return lcsHunks(args.left as string, args.right as string) as T;
       case "open_file": return sample("a") as T;
       case "save_file": return { status: "saved", fingerprint: "mock" } as T;

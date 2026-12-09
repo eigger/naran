@@ -432,6 +432,20 @@ pub fn fingerprint(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+/// Fingerprint of a file on disk, streamed so large files are not loaded into memory; equals
+/// [`fingerprint`] of its bytes. Returns `"missing"` for a file that does not exist (the value
+/// the checked save uses as well). Opens with the default sharing, so it never blocks a writer.
+pub fn file_fingerprint(path: &Path) -> Result<String> {
+    let mut file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok("missing".into()),
+        Err(e) => return Err(Error::io(path, e)),
+    };
+    let mut digest = Sha256::new();
+    std::io::copy(&mut file, &mut digest).map_err(|e| Error::io(path, e))?;
+    Ok(format!("{:x}", digest.finalize()))
+}
+
 pub fn save_file_checked(
     path: &Path,
     text: &str,
@@ -854,6 +868,15 @@ fn replace_target(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_fingerprint_matches_the_byte_fingerprint_and_reports_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.txt");
+        assert_eq!(file_fingerprint(&path).unwrap(), "missing");
+        fs::write(&path, b"hello").unwrap();
+        assert_eq!(file_fingerprint(&path).unwrap(), fingerprint(b"hello"));
+    }
 
     fn roundtrip(bytes: &[u8]) -> FileContent {
         let c = decode_bytes(bytes);

@@ -20,6 +20,9 @@ tauri-plugin-dialog = "2"
 serde.workspace = true
 serde_json.workspace = true
 naran-core = { path = "../../crates/naran-core" }
+# Parent-directory notifications for file watching. FSEvents on macOS (no file descriptor per
+# watched file, unlike kqueue); inotify on Linux and ReadDirectoryChangesW on Windows are default.
+notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 tauri-plugin-updater = "2"
 sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 
