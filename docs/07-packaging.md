@@ -98,13 +98,13 @@ winget 등록은 선택 사항입니다. 자체 서명 인증서로는 winget �
 8. GitHub Release 초안 생성 후 업로드
 ```
 
-- 태그(`v0.1.0`)를 푸시하면 워크플로가 실행됩니다. 서명 단계는 GitHub Environment `release`에서만 Secret에 접근합니다.
+- GitHub에서 릴리스나 프리릴리스를 게시하면 워크플로가 실행됩니다. 서명 단계는 GitHub Environment `release`에서만 Secret에 접근합니다.
 - Tauri 번들러의 NSIS 템플릿에 설치/삭제 훅을 추가해 3·4단계 결과물을 등록합니다.
 
 ## GitHub Actions
 
 - `main`으로 보내는 PR과 `main` 푸시에서 Rust 검사·테스트와 프런트엔드 테스트·빌드를 실행합니다.
-- `main`에 포함된 커밋에 버전 태그를 만들면 같은 CI를 다시 통과한 후 `release` 환경에서 x64 설치 파일의 빌드, 서명 및 게시를 진행합니다. 태그는 `Cargo.toml`의 워크스페이스 버전과 일치해야 합니다.
+- GitHub Releases에서 릴리스 또는 프리릴리스를 게시합니다. 태그는 `Cargo.toml`의 워크스페이스 버전과 일치해야 하고, 대상 커밋은 `main`에 포함되어야 합니다. 워크플로는 해당 태그를 검증한 후 `release` 환경에서 x64 설치 파일, 서명 파일과 `latest.json`을 만들어 이미 게시된 릴리스에 첨부합니다. 첨부 파일은 빌드가 끝나면 표시됩니다.
 - Dependabot은 Cargo, npm, GitHub Actions 의존성을 매주 확인합니다. Dependabot PR은 `main`의 필수 CI가 통과하면 스쿼시 방식으로 병합되고 PR 브랜치는 삭제됩니다.
 - GitHub Actions 정책은 `.github/workflows/dependabot-auto-merge.yml`에만 `pull_request_target` 이벤트를 허용합니다. 해당 워크플로는 같은 저장소의 Dependabot PR에 자동 병합을 설정합니다.
 
