@@ -1,5 +1,7 @@
 # Naran (나란)
 
+<img src="assets/icons/naran.png" alt="Naran 앱 아이콘" width="96">
+
 [![Windows CI](https://github.com/eigger/naran/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eigger/naran/actions/workflows/ci.yml)
 [![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-0078D4)](#%EC%84%A4%EC%B9%98)
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
