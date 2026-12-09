@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import styles from "./OptionsMenu.module.css";
 
 export interface OptionItem {
@@ -28,7 +28,22 @@ export function OptionsMenu({ label, title, items, disabled, badge = 0, badgeSuf
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
+
+  useLayoutEffect(() => {
+    const anchor = root.current;
+    const menu = panel.current;
+    if (!open || !anchor || !menu) return;
+    const fit = () => {
+      const { left, bottom } = anchor.getBoundingClientRect();
+      menu.style.maxHeight = `${Math.max(0, window.innerHeight - bottom - 12)}px`;
+      menu.style.left = `${Math.min(0, window.innerWidth - 8 - left - menu.offsetWidth)}px`;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -74,7 +89,7 @@ export function OptionsMenu({ label, title, items, disabled, badge = 0, badgeSuf
         <span aria-hidden="true">▾</span>
       </button>
       {open && (
-        <div id={panelId} className={styles.panel} role="group" aria-label={label}>
+        <div ref={panel} id={panelId} className={styles.panel} role="group" aria-label={label}>
           {items.map((item) => (
             <label key={item.key} className={styles.item}>
               <input type="checkbox" checked={item.checked} onChange={() => onToggle(item.key)} />

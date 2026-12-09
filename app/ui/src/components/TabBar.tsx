@@ -9,9 +9,28 @@ export function TabBar() {
   const t = useStore((s) => s.t);
   const { activate, closeTab, newTab, openSettings } = useStore.getState();
   const selectedTab = useRef<HTMLButtonElement>(null);
+  const tabList = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    selectedTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const tab = selectedTab.current?.parentElement;
+    const list = tabList.current;
+    if (!tab || !list) return;
+    const reveal = () => {
+      const bounds = tab.getBoundingClientRect();
+      const left = list.getBoundingClientRect().left + list.clientLeft;
+      const right = left + list.clientWidth;
+      if (bounds.left < left) list.scrollLeft += Math.floor(bounds.left - left);
+      else if (bounds.right > right) list.scrollLeft += Math.ceil(bounds.right - right);
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    observer.observe(tab);
+    window.addEventListener("resize", reveal);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", reveal);
+    };
   }, [activeId, tabs.length]);
 
   const close = async (id: string, trigger: HTMLElement) => {
@@ -45,7 +64,7 @@ export function TabBar() {
 
   return (
     <div className={styles.bar}>
-      <div className={styles.tabs} role="tablist" aria-label={t("tab.list")}>
+      <div ref={tabList} className={styles.tabs} role="tablist" aria-label={t("tab.list")}>
         {tabs.map((tab, index) => {
           const title = tabTitle(tab, t);
           const dirty = tab.kind === "file" && tab.dirty;

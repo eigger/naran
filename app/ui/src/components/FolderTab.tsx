@@ -14,6 +14,7 @@ import styles from "./FolderTab.module.css";
 type Props = { tab: Extract<Tab, { kind: "folder" }> };
 
 const ROW_HEIGHT = 28;
+const TABLE_MIN_WIDTH = 784;
 
 export function FolderTab({ tab }: Props) {
   const t = useStore((s) => s.t);
@@ -223,61 +224,80 @@ export function FolderTab({ tab }: Props) {
   const progress = model.progress;
   const pct = progress && progress.total > 0 ? Math.min(100, (progress.done / progress.total) * 100) : null;
   const s = model.summary;
+  const header = (
+    <div className={`${styles.row} ${styles.head}`}>
+      <span>{t(filesOnly ? "folder.col.path" : "folder.col.name")}</span>
+      <span className={styles.num}>{t("folder.col.left")}</span>
+      <span />
+      <span>{t("folder.col.status")}</span>
+      <span className={styles.num}>{t("folder.col.right")}</span>
+      <span />
+    </div>
+  );
 
   return (
     <div className={styles.root}>
       <div className={styles.toolbar}>
-        <label className={styles.fileFilter}>
-          {t("folder.fileFilter")}
-          <select className="select" value={selectedPreset} onChange={(e) => {
-            const filter = e.target.value as FileFilter;
-            if (filter in filterPresets) applyPatterns(filterPresets[filter], filter);
-          }}>
-            {Object.entries(FILE_FILTERS).map(([id, label]) => (
-              <option key={id} value={id}>{label ?? t("folder.allFiles")}</option>
-            ))}
-            {selectedPreset === "custom" && <option value="custom">{t("folder.customFilter")}</option>}
-          </select>
-        </label>
-        <input className={`input ${styles.patterns}`} aria-label={t("folder.patterns")} title={t("folder.patterns")}
-          value={draftPatterns} onChange={(e) => setDraftPatterns(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              applyPatterns(draftPatterns);
-            }
-          }} />
-        <button className="btn" onClick={() => applyPatterns(draftPatterns)}>{t("folder.applyPatterns")}</button>
-        <input ref={searchRef} className={`input ${styles.search}`} aria-label={searchLabel} title={formatShortcuts(`${searchLabel} (Ctrl+F)`)} placeholder={searchLabel} value={query} onChange={(e) => setQuery(e.target.value)} />
-        <button className="btn icon" onClick={() => moveDifference(-1)} aria-label={t("toolbar.prev")} title={t("toolbar.prev")}>↑</button>
-        <button className="btn icon" onClick={() => moveDifference(1)} aria-label={t("toolbar.next")} title={t("toolbar.next")}>↓</button>
-        <label className={styles.check} title={t("folder.verifyContents.tip")}>
-          <input type="checkbox" checked={compareContents} onChange={(e) => toggleContents(e.target.checked)} />
-          {t("folder.verifyContents")}
-        </label>
-        <span className="sep" />
-        <label className={styles.check}>
-          <input type="checkbox" checked={filesOnly} onChange={(e) => {
-            const checked = e.target.checked;
-            setFilesOnly(checked);
-            void useStore.getState().updateSettings({ folderFilesOnly: checked });
-          }} />
-          {t("folder.filesOnly")}
-        </label>
-        {!filesOnly && (
-          <>
-            <button className="btn" onClick={() => setCollapsed(new Set())}>{t("folder.expandAll")}</button>
-            <button className="btn" onClick={() => setCollapsed(new Set(model.dirPaths()))}>{t("folder.collapseAll")}</button>
-          </>
-        )}
-        <span className={styles.grow} />
-        {model.running ? (
-          <button className="btn" onClick={cancel}>{t("folder.cancel")}</button>
-        ) : (
-          <button className="btn" onClick={() => void start()}>{t("folder.rescan")}</button>
-        )}
+        <div className={styles.patternControls}>
+          <label className={styles.fileFilter}>
+            {t("folder.fileFilter")}
+            <select className="select" value={selectedPreset} onChange={(e) => {
+              const filter = e.target.value as FileFilter;
+              if (filter in filterPresets) applyPatterns(filterPresets[filter], filter);
+            }}>
+              {Object.entries(FILE_FILTERS).map(([id, label]) => (
+                <option key={id} value={id}>{label ?? t("folder.allFiles")}</option>
+              ))}
+              {selectedPreset === "custom" && <option value="custom">{t("folder.customFilter")}</option>}
+            </select>
+          </label>
+          <input className={`input ${styles.patterns}`} aria-label={t("folder.patterns")} title={t("folder.patterns")}
+            value={draftPatterns} onChange={(e) => setDraftPatterns(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                applyPatterns(draftPatterns);
+              }
+            }} />
+          <button className="btn" onClick={() => applyPatterns(draftPatterns)}>{t("folder.applyPatterns")}</button>
+          {model.running ? (
+            <button className="btn" onClick={cancel}>{t("folder.cancel")}</button>
+          ) : (
+            <button className="btn" onClick={() => void start()}>{t("folder.rescan")}</button>
+          )}
+        </div>
+        <div className={styles.viewControls}>
+          <input ref={searchRef} className={`input ${styles.search}`} aria-label={searchLabel} title={formatShortcuts(`${searchLabel} (Ctrl+F)`)} placeholder={searchLabel} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <button className="btn icon" onClick={() => moveDifference(-1)} aria-label={t("toolbar.prev")} title={t("toolbar.prev")}>↑</button>
+          <button className="btn icon" onClick={() => moveDifference(1)} aria-label={t("toolbar.next")} title={t("toolbar.next")}>↓</button>
+          <label className={styles.check} title={t("folder.verifyContents.tip")}>
+            <input type="checkbox" checked={compareContents} onChange={(e) => toggleContents(e.target.checked)} />
+            {t("folder.verifyContents")}
+          </label>
+          <label className={styles.check}>
+            <input type="checkbox" checked={filesOnly} onChange={(e) => {
+              const checked = e.target.checked;
+              setFilesOnly(checked);
+              void useStore.getState().updateSettings({ folderFilesOnly: checked });
+            }} />
+            {t("folder.filesOnly")}
+          </label>
+          {!filesOnly && (
+            <div className={styles.treeControls}>
+              <button className={`btn ${styles.treeAction}`} onClick={() => setCollapsed(new Set())} aria-label={t("folder.expandAll")} title={t("folder.expandAll")}>
+                <span className={styles.treeLabel}>{t("folder.expandAll")}</span>
+                <span className={styles.treeIcon} aria-hidden="true">⊞</span>
+              </button>
+              <button className={`btn ${styles.treeAction}`} onClick={() => setCollapsed(new Set(model.dirPaths()))} aria-label={t("folder.collapseAll")} title={t("folder.collapseAll")}>
+                <span className={styles.treeLabel}>{t("folder.collapseAll")}</span>
+                <span className={styles.treeIcon} aria-hidden="true">⊟</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
-      <div className={styles.filters} role="group" aria-label={t("folder.resultFilters")}>
+      <div className={styles.filters} role="group" aria-label={t("folder.resultFilters")}
+        onFocus={(e) => e.target.scrollIntoView({ block: "nearest", inline: "nearest" })}>
         <button className={`btn ${statuses.size === 0 ? "active" : ""}`} aria-pressed={statuses.size === 0} onClick={() => selectStatuses(new Set())}>{t("folder.showAll")}</button>
         <button className={`btn ${differencesOnly ? "active" : ""}`} aria-pressed={differencesOnly} onClick={() => selectStatuses(FOLDER_DIFFERENCES)}>{t("folder.diffOnly")}</button>
         <span className="sep" />
@@ -302,62 +322,57 @@ export function FolderTab({ tab }: Props) {
       )}
       {model.failed && <div className={styles.failBanner}>{t("folder.failed")}: {model.failed}</div>}
 
-      <div className={`${styles.row} ${styles.head}`}>
-        <span>{t(filesOnly ? "folder.col.path" : "folder.col.name")}</span>
-        <span className={styles.num}>{t("folder.col.left")}</span>
-        <span>&nbsp;</span>
-        <span>{t("folder.col.status")}</span>
-        <span className={styles.num}>{t("folder.col.right")}</span>
-        <span>&nbsp;</span>
+      <div className={styles.results}>
+        <VirtualList
+          ref={listRef}
+          count={rows.length}
+          rowHeight={ROW_HEIGHT}
+          minWidth={TABLE_MIN_WIDTH}
+          header={header}
+          className={styles.list}
+          onKeyDown={onKeyDown}
+          renderRow={(i, style) => {
+            const row = rows[i];
+            const n = row.node;
+            return (
+              <div
+                key={n.path}
+                style={style}
+                className={`${styles.row} ${styles[n.status]} ${selected === n.path ? styles.selected : ""}`}
+                onClick={() => selectRow(i)}
+                onDoubleClick={() => open(row)}
+                title={n.error ?? n.path}
+              >
+                <span className={styles.name} style={{ paddingLeft: filesOnly ? 8 : 8 + n.depth * 16 }}>
+                  {row.isDir ? (
+                    <button className={styles.twisty} onClick={(e) => { e.stopPropagation(); toggle(n.path); }} aria-label="toggle">
+                      {row.expanded ? "▾" : "▸"}
+                    </button>
+                  ) : (
+                    !filesOnly && <span className={styles.twisty} />
+                  )}
+                  <span className={styles.icon}>{row.isDir ? "▤" : "≡"}</span>
+                  <span className={styles.label}>{filesOnly ? n.path : n.name}</span>
+                  {row.isDir && row.changed > 0 && <span className={styles.badge}>{t("folder.changes", { n: row.changed.toLocaleString() })}</span>}
+                </span>
+                <span className={styles.num}>{side(n.left, row.isDir)}</span>
+                <span className={styles.date}>{n.left ? formatDate(n.left.modifiedMs) : ""}</span>
+                <span className={styles.statusCell}>
+                  <StatusBadge status={n.status} settled={!model.running} />
+                </span>
+                <span className={styles.num}>{side(n.right, row.isDir)}</span>
+                <span className={styles.date}>{n.right ? formatDate(n.right.modifiedMs) : ""}</span>
+              </div>
+            );
+          }}
+        />
+        {rows.length === 0 && !model.running && !model.failed && <div className={styles.empty}>{t("folder.empty")}</div>}
       </div>
-
-      <VirtualList
-        ref={listRef}
-        count={rows.length}
-        rowHeight={ROW_HEIGHT}
-        className={styles.list}
-        onKeyDown={onKeyDown}
-        renderRow={(i, style) => {
-          const row = rows[i];
-          const n = row.node;
-          return (
-            <div
-              key={n.path}
-              style={style}
-              className={`${styles.row} ${styles[n.status]} ${selected === n.path ? styles.selected : ""}`}
-              onClick={() => selectRow(i)}
-              onDoubleClick={() => open(row)}
-              title={n.error ?? n.path}
-            >
-              <span className={styles.name} style={{ paddingLeft: filesOnly ? 8 : 8 + n.depth * 16 }}>
-                {row.isDir ? (
-                  <button className={styles.twisty} onClick={(e) => { e.stopPropagation(); toggle(n.path); }} aria-label="toggle">
-                    {row.expanded ? "▾" : "▸"}
-                  </button>
-                ) : (
-                  !filesOnly && <span className={styles.twisty} />
-                )}
-                <span className={styles.icon}>{row.isDir ? "▤" : "≡"}</span>
-                <span className={styles.label}>{filesOnly ? n.path : n.name}</span>
-                {row.isDir && row.changed > 0 && <span className={styles.badge}>{t("folder.changes", { n: row.changed.toLocaleString() })}</span>}
-              </span>
-              <span className={styles.num}>{side(n.left, row.isDir)}</span>
-              <span className={styles.date}>{n.left ? formatDate(n.left.modifiedMs) : ""}</span>
-              <span className={styles.statusCell}>
-                <StatusBadge status={n.status} settled={!model.running} />
-              </span>
-              <span className={styles.num}>{side(n.right, row.isDir)}</span>
-              <span className={styles.date}>{n.right ? formatDate(n.right.modifiedMs) : ""}</span>
-            </div>
-          );
-        }}
-      />
-      {rows.length === 0 && !model.running && !model.failed && <div className={styles.empty}>{t("folder.empty")}</div>}
 
       <div className={styles.status}>
         {s ? (
           <>
-            <span>{t("folder.summary", {
+            <span className={styles.summary}>{t("folder.summary", {
               total: s.total.toLocaleString(), different: s.different.toLocaleString(), leftOnly: s.leftOnly.toLocaleString(),
               rightOnly: s.rightOnly.toLocaleString(), same: s.same.toLocaleString(),
             })}</span>
@@ -366,7 +381,6 @@ export function FolderTab({ tab }: Props) {
         ) : (
           <span>{model.nodes.size.toLocaleString()}</span>
         )}
-        <span className={styles.grow} />
         <span className={styles.path} title={`${tab.left}\n${tab.right}`}>{tab.left} ↔ {tab.right}</span>
       </div>
     </div>
