@@ -209,7 +209,7 @@ export const useStore = create<State>((set, get) => ({
       const choice = await get().askDirty({
         body: get().t("dirty.tabBody", { name: tabTitle(tab, get().t) }),
         discardLabel: get().t("dirty.discard"),
-        saveLabel: get().t("dirty.save"),
+        saveLabel: fileTabHandles.has(id) ? get().t("dirty.save") : null,
       });
       if (choice === "cancel") return false;
       if (choice === "save") {
@@ -253,7 +253,9 @@ export const useStore = create<State>((set, get) => ({
     try {
       for (const tab of get().tabs) {
         if (!isDirtyFileTab(tab)) continue;
-        if (!(await fileTabHandles.get(tab.id)?.save())) return false;
+        const handle = fileTabHandles.get(tab.id);
+        if (!handle) continue;
+        if (!(await handle.save())) return false;
       }
       return !get().tabs.some(isDirtyFileTab);
     } finally {

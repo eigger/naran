@@ -4,6 +4,12 @@ import { formatShortcuts } from "./platform";
 export type Lang = "ko" | "en";
 
 const ko = {
+  "error.tab": "이 탭을 표시하는 중 오류가 발생했습니다.",
+  "error.reopenHint": "탭을 다시 열면 디스크에서 파일을 다시 읽습니다. 이 탭의 저장하지 않은 변경 사항은 복구할 수 없습니다.",
+  "error.folderHint": "탭을 다시 열면 폴더 비교가 다시 시작됩니다.",
+  "error.shell": "앱을 표시하는 중 오류가 발생했습니다. 앱을 다시 시작해 주세요.",
+  "error.reopen": "탭 다시 열기",
+  "error.discardConfirm": "이 탭의 저장하지 않은 변경 사항을 버리고 디스크에서 다시 여시겠습니까?",
   "finder.title": "Finder 통합",
   "finder.installed": "Finder 빠른 동작이 설치되어 있습니다.",
   "finder.notInstalled": "Finder 빠른 동작이 설치되어 있지 않습니다.",
@@ -190,6 +196,12 @@ const ko = {
 export type Key = keyof typeof ko;
 
 const en: Record<Key, string> = {
+  "error.tab": "This tab encountered an error.",
+  "error.reopenHint": "Reopening reads the files from disk. Unsaved changes in this tab cannot be recovered.",
+  "error.folderHint": "Reopening restarts the folder comparison.",
+  "error.shell": "The app encountered an error. Please restart it.",
+  "error.reopen": "Reopen tab",
+  "error.discardConfirm": "Discard this tab's unsaved changes and reopen from disk?",
   "finder.title": "Finder integration",
   "finder.installed": "The Finder Quick Action is installed.",
   "finder.notInstalled": "The Finder Quick Action is not installed.",
