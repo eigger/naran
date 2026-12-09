@@ -1,3 +1,4 @@
+import { NO_DIFF_OPTIONS } from "../editor/diffOptions";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { fileTabHandles, useStore } from "../store";
@@ -8,7 +9,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("../ipc/api", () => ({ inTauri: true, api: { setSettings: vi.fn() } }));
 
 describe("update safety", () => {
-  const clean = { id: "a", kind: "file" as const, left: "a", right: "b", dirty: false, mode: "split" as const };
+  const clean = { id: "a", kind: "file" as const, left: "a", right: "b", dirty: false, mode: "split" as const, options: NO_DIFF_OPTIONS };
   const mockedInvoke = vi.mocked(invoke);
 
   beforeEach(async () => {

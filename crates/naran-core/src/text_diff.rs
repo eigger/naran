@@ -2,8 +2,30 @@
 //! Lines are split at `\n` only (CodeMirror convention: `"a\n"` is 2 lines).
 //! Word level highlighting is done in the UI, only inside changed hunks.
 
+use std::borrow::Cow;
+
 use imara_diff::{Algorithm, Diff, InternedInput, Token};
 use serde::{Deserialize, Serialize};
+
+/// Comparison options. They only change which lines are *considered equal*; the texts that
+/// are displayed and saved are never touched.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DiffOptions {
+    /// Lines that differ only in whitespace (any amount, anywhere, including `\r`) are equal.
+    pub ignore_whitespace: bool,
+    /// Lines that differ only in letter case are equal (Unicode lowercase mapping).
+    pub ignore_case: bool,
+    /// Blank lines (empty or whitespace only) are excluded from matching, so a region that
+    /// differs only in blank lines is not reported.
+    pub ignore_blank_lines: bool,
+}
+
+impl DiffOptions {
+    pub fn is_default(&self) -> bool {
+        !(self.ignore_whitespace || self.ignore_case || self.ignore_blank_lines)
+    }
+}
 
 /// A changed region. Line numbers are 0-based, end exclusive.
 /// `a_*` refer to the left text, `b_*` to the right text.
@@ -61,20 +83,103 @@ impl DiffResult {
 /// by an inserted empty last line. Hunk line numbers are therefore directly usable as
 /// CodeMirror line indexes (0-based); `a_end`/`b_end` never exceed the editor's line count.
 pub fn diff_lines(a: &str, b: &str) -> DiffResult {
-    let mut input: InternedInput<&str> = InternedInput::default();
-    input.update_before(a.split('\n'));
-    input.update_after(b.split('\n'));
+    diff_lines_with(a, b, &DiffOptions::default())
+}
+
+/// Like [`diff_lines`], honoring [`DiffOptions`].
+///
+/// Lines are compared through normalized keys (whitespace removed, lowercased) while the hunks
+/// keep addressing the original lines. With `ignore_blank_lines`, blank lines are left out of
+/// the diff input entirely and every hunk is mapped back to original line numbers:
+///
+/// - a non-empty side of a hunk spans from its first to its last kept (non-blank) line, so
+///   blank lines inside the span belong to the hunk, but blank lines around it do not;
+/// - an empty side (pure insertion or deletion) sits right after the previous kept line.
+///
+/// Hunks stay ordered, non-overlapping and within the line counts of the original texts.
+pub fn diff_lines_with(a: &str, b: &str, options: &DiffOptions) -> DiffResult {
+    if options.is_default() {
+        let mut input: InternedInput<&str> = InternedInput::default();
+        input.update_before(a.split('\n'));
+        input.update_after(b.split('\n'));
+        return collect(&input, None, None);
+    }
+    let (keys_a, kept_a) = line_keys(a, options);
+    let (keys_b, kept_b) = line_keys(b, options);
+    let mut input: InternedInput<Cow<str>> = InternedInput::default();
+    input.update_before(keys_a.into_iter());
+    input.update_after(keys_b.into_iter());
+    if options.ignore_blank_lines {
+        collect(&input, Some(&kept_a), Some(&kept_b))
+    } else {
+        collect(&input, None, None)
+    }
+}
+
+/// Comparison key of one line: whitespace removed and/or lowercased, as the options say.
+fn line_key<'a>(line: &'a str, options: &DiffOptions) -> Cow<'a, str> {
+    let mut key = Cow::Borrowed(line);
+    if options.ignore_whitespace && line.chars().any(char::is_whitespace) {
+        key = Cow::Owned(line.chars().filter(|c| !c.is_whitespace()).collect());
+    }
+    if options.ignore_case {
+        key = Cow::Owned(key.to_lowercase());
+    }
+    key
+}
+
+fn is_blank(line: &str) -> bool {
+    line.chars().all(char::is_whitespace)
+}
+
+/// Normalized keys of the lines of `text`, plus the original index of every kept line
+/// (only filled when blank lines are dropped).
+fn line_keys<'a>(text: &'a str, options: &DiffOptions) -> (Vec<Cow<'a, str>>, Vec<u32>) {
+    let mut keys = Vec::new();
+    let mut kept = Vec::new();
+    for (i, line) in text.split('\n').enumerate() {
+        if options.ignore_blank_lines {
+            if is_blank(line) {
+                continue;
+            }
+            kept.push(i as u32);
+        }
+        keys.push(line_key(line, options));
+    }
+    (keys, kept)
+}
+
+/// Runs the segmented Histogram and turns the hunks into a [`DiffResult`]. `kept_*` map diff
+/// input indexes back to original line indexes (`None`: identity).
+fn collect<T>(
+    input: &InternedInput<T>,
+    kept_a: Option<&[u32]>,
+    kept_b: Option<&[u32]>,
+) -> DiffResult {
+    // Start (non-empty side) or insertion point (empty side) and end of a compact range.
+    fn map_range(kept: Option<&[u32]>, from: u32, to: u32) -> (u32, u32) {
+        match kept {
+            None => (from, to),
+            Some(kept) => {
+                let end = if to > 0 { kept[to as usize - 1] + 1 } else { 0 };
+                let start = if from < to { kept[from as usize] } else { end };
+                (start, end)
+            }
+        }
+    }
     let mut hunks = Vec::new();
     let mut stats = DiffStats::default();
-    diff_segmented(&input, |a0, a1, b0, b1| {
+    diff_segmented(input, |a0, a1, b0, b1| {
+        let (a_start, a_end) = map_range(kept_a, a0, a1);
+        let (b_start, b_end) = map_range(kept_b, b0, b1);
         stats.hunks += 1;
-        stats.removed += a1 - a0;
-        stats.added += b1 - b0;
+        stats.removed += a_end - a_start;
+        stats.added += b_end - b_start;
         hunks.push(Hunk {
-            a_start: a0,
-            a_end: a1,
-            b_start: b0,
-            b_end: b1,
+            a_start,
+            a_end,
+            b_start,
+            b_end,
         });
     });
     DiffResult { hunks, stats }
@@ -194,6 +299,11 @@ pub fn diff_lines_flat(a: &str, b: &str) -> Vec<u32> {
     diff_lines(a, b).to_flat()
 }
 
+/// Convenience: flat hunk array only, with options.
+pub fn diff_lines_flat_with(a: &str, b: &str, options: &DiffOptions) -> Vec<u32> {
+    diff_lines_with(a, b, options).to_flat()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,6 +367,188 @@ mod tests {
         let v = serde_json::to_value(&r).unwrap();
         assert_eq!(v["hunks"][0]["aStart"], 0);
         assert_eq!(v["stats"]["hunks"], 1);
+    }
+
+    fn opts(whitespace: bool, case: bool, blank: bool) -> DiffOptions {
+        DiffOptions {
+            ignore_whitespace: whitespace,
+            ignore_case: case,
+            ignore_blank_lines: blank,
+        }
+    }
+
+    fn flat(a: &str, b: &str, o: &DiffOptions) -> Vec<u32> {
+        diff_lines_with(a, b, o).to_flat()
+    }
+
+    #[test]
+    fn default_options_match_plain_diff() {
+        let (a, b) = ("one\ntwo\nthree\n", "one\nTWO\n\nthree\n");
+        assert_eq!(diff_lines_with(a, b, &DiffOptions::default()), diff_lines(a, b));
+        assert!(DiffOptions::default().is_default());
+        assert!(!opts(false, true, false).is_default());
+    }
+
+    #[test]
+    fn ignore_whitespace_only() {
+        let o = opts(true, false, false);
+        assert!(flat("a  b\n\tc\n", "ab\nc  \n", &o).is_empty());
+        // Whitespace-only line equals an empty line.
+        assert!(flat("x\n   \ny", "x\n\ny", &o).is_empty());
+        // Real changes are still found, case still matters.
+        assert_eq!(flat("a b\nc\n", "a b\nC\n", &o), vec![1, 2, 1, 2]);
+        // Without the option the same texts differ.
+        assert!(!flat("a  b\n", "ab\n", &DiffOptions::default()).is_empty());
+        // Unicode whitespace (NBSP, ideographic space).
+        assert!(flat("a\u{a0}b\u{3000}c", "abc", &o).is_empty());
+    }
+
+    #[test]
+    fn ignore_case_only() {
+        let o = opts(false, true, false);
+        assert!(flat("Hello\nWORLD", "hello\nworld", &o).is_empty());
+        assert!(flat("\u{c4}\u{d6}", "\u{e4}\u{f6}", &o).is_empty());
+        // Whitespace still matters.
+        assert_eq!(flat("a b\n", "ab\n", &o), vec![0, 1, 0, 1]);
+        assert_eq!(flat("abc\nx\n", "ABD\nX\n", &o), vec![0, 1, 0, 1]);
+    }
+
+    #[test]
+    fn whitespace_and_case_combined() {
+        let o = opts(true, true, false);
+        assert!(flat("Foo  Bar\n", "fooBAR\n", &o).is_empty());
+        assert_eq!(flat("Foo\nBar\n", "foo\nBaz\n", &o), vec![1, 2, 1, 2]);
+    }
+
+    #[test]
+    fn blank_lines_in_the_middle_are_ignored() {
+        let o = opts(false, false, true);
+        assert!(flat("a\n\nb", "a\nb", &o).is_empty());
+        assert!(flat("a\nb", "a\n\n\nb", &o).is_empty());
+        // Whitespace-only lines are blank too.
+        assert!(flat("a\n  \t\nb", "a\nb", &o).is_empty());
+        // Without the option they are changes.
+        assert!(!flat("a\n\nb", "a\nb", &DiffOptions::default()).is_empty());
+    }
+
+    #[test]
+    fn blank_lines_at_start_and_end_are_ignored() {
+        let o = opts(false, false, true);
+        assert!(flat("\n\na\nb\n\n", "a\nb", &o).is_empty());
+        assert!(flat("a\nb", "a\nb\n", &o).is_empty()); // trailing newline
+        assert!(flat("a\nb\n\n\n", "a\nb\n", &o).is_empty());
+        assert!(flat("\n\n", "", &o).is_empty());
+        assert!(flat("", "\n   \n", &o).is_empty());
+    }
+
+    #[test]
+    fn blank_only_differences_do_not_hide_real_ones() {
+        let o = opts(false, false, true);
+        // Replace: blank lines around the changed line are not part of the hunk.
+        assert_eq!(flat("a\n\nX\n\nb", "a\nY\nb", &o), vec![2, 3, 1, 2]);
+        // Insertion goes right after the previous non-blank line.
+        assert_eq!(flat("a\n\nb", "a\nNEW\nb", &o), vec![1, 1, 1, 2]);
+        // Deletion.
+        assert_eq!(flat("a\nNEW\n\nb", "a\nb", &o), vec![1, 2, 1, 1]);
+        // Blank lines inside a changed span belong to the hunk.
+        let r = diff_lines_with("a\nX\n\nY\nb", "a\nZ\nb", &o);
+        assert_eq!(r.to_flat(), vec![1, 4, 1, 2]);
+        assert_eq!(
+            r.stats,
+            DiffStats {
+                hunks: 1,
+                removed: 3,
+                added: 1
+            }
+        );
+        // Everything on one side added to an empty text.
+        assert_eq!(flat("", "\n x\n\ny\n", &o), vec![0, 0, 1, 4]);
+        assert_eq!(flat("\n\n", "x", &o), vec![0, 0, 0, 1]);
+    }
+
+    #[test]
+    fn crlf_text() {
+        // Texts are normally LF only; a stray `\r` is whitespace (and makes a line "blank").
+        let crlf = "a\r\nb\r\n";
+        let lf = "a\nb\n";
+        assert!(!flat(crlf, lf, &DiffOptions::default()).is_empty());
+        assert!(flat(crlf, lf, &opts(true, false, false)).is_empty());
+        assert!(flat("x\r\n\r\ny\r\n", "x\r\ny\r\n", &opts(false, false, true)).is_empty());
+        assert!(flat("x\r\n\r\ny\r\n", "X\ny\n", &opts(true, true, true)).is_empty());
+        // A real change is still found with CRLF and every option on.
+        assert_eq!(flat("x\r\n\r\ny\r\n", "x\n\nz\n", &opts(true, true, true)), vec![2, 3, 2, 3]);
+    }
+
+    #[test]
+    fn all_options_together() {
+        let o = opts(true, true, true);
+        let a = "  Alpha  \n\nBeta\n\n\nGamma\n";
+        let b = "alpha\nBETA\n\ngamma changed\n";
+        // Only the last line really differs.
+        assert_eq!(flat(a, b, &o), vec![5, 6, 3, 4]);
+    }
+
+    /// Hunks must be ordered, inside the texts, and everything between them must be equal under
+    /// the options.
+    fn assert_hunks_consistent(a: &str, b: &str, o: &DiffOptions) {
+        let la: Vec<&str> = a.split('\n').collect();
+        let lb: Vec<&str> = b.split('\n').collect();
+        let norm = |lines: &[&str]| -> Vec<String> {
+            lines
+                .iter()
+                .filter(|l| !(o.ignore_blank_lines && is_blank(l)))
+                .map(|l| line_key(l, o).into_owned())
+                .collect()
+        };
+        let (mut ia, mut ib) = (0usize, 0usize);
+        for h in diff_lines_with(a, b, o).hunks {
+            let (a0, a1, b0, b1) = (
+                h.a_start as usize,
+                h.a_end as usize,
+                h.b_start as usize,
+                h.b_end as usize,
+            );
+            assert!(ia <= a0 && a0 <= a1 && a1 <= la.len(), "{a:?} {b:?} {o:?}");
+            assert!(ib <= b0 && b0 <= b1 && b1 <= lb.len(), "{a:?} {b:?} {o:?}");
+            assert_eq!(norm(&la[ia..a0]), norm(&lb[ib..b0]), "{a:?} {b:?} {o:?}");
+            ia = a1;
+            ib = b1;
+        }
+        assert_eq!(norm(&la[ia..]), norm(&lb[ib..]), "{a:?} {b:?} {o:?}");
+    }
+
+    #[test]
+    fn options_keep_hunks_consistent_on_random_texts() {
+        let pool = [
+            "alpha", "Alpha", "al pha", "beta", "BETA", "", "  ", "\t", "gamma", "x\r", "\r",
+        ];
+        let mut x: u32 = 99;
+        let mut rnd = move |m: u32| {
+            x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+            (x >> 8) % m
+        };
+        for case in 0..400 {
+            let make = |rnd: &mut dyn FnMut(u32) -> u32| -> String {
+                let n = rnd(14) as usize;
+                (0..n)
+                    .map(|_| pool[rnd(pool.len() as u32) as usize])
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            let a = make(&mut rnd);
+            let b = make(&mut rnd);
+            let o = opts(case % 2 == 1, (case / 2) % 2 == 1, (case / 4) % 2 == 1);
+            assert_hunks_consistent(&a, &b, &o);
+        }
+    }
+
+    #[test]
+    fn options_serialize_camel_case_and_default_missing_fields() {
+        let o: DiffOptions = serde_json::from_str(r#"{"ignoreCase":true}"#).unwrap();
+        assert_eq!(o, opts(false, true, false));
+        let v = serde_json::to_value(opts(true, false, true)).unwrap();
+        assert_eq!(v["ignoreWhitespace"], true);
+        assert_eq!(v["ignoreBlankLines"], true);
     }
 
     /// Source-like text: many repeated lines (braces, common statements) as in real code.

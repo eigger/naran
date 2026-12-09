@@ -44,6 +44,7 @@ import {
   updateOriginalDoc,
 } from "@codemirror/merge";
 import { makeOverride } from "./hunks";
+import { NO_DIFF_OPTIONS, type DiffOptions } from "./diffOptions";
 
 export type Mode = "split" | "unified";
 export type CopyDir = "ltr" | "rtl";
@@ -131,13 +132,20 @@ export class CompareController {
    * Builds (or rebuilds) the views. Text uses "\n" only, so Rust hunks are CodeMirror line
    * indices as they are. `markSaved` resets the dirty baseline to the new documents.
    */
-  build(mode: Mode, left: string, right: string, hunks: ArrayLike<number>, markSaved: boolean) {
+  build(
+    mode: Mode,
+    left: string,
+    right: string,
+    hunks: ArrayLike<number>,
+    markSaved: boolean,
+    diffOptions: DiffOptions = NO_DIFF_OPTIONS,
+  ) {
     if (this.dead) return;
     this.teardown();
     this.mode = mode;
     this.locked = false;
     this.building = true;
-    const override = makeOverride(left, right, hunks);
+    const override = makeOverride(left, right, hunks, diffOptions);
     this.override = override;
     const diffConfig = { override };
     const collapse = { margin: 3, minSize: this.opts.collapseMinLines };

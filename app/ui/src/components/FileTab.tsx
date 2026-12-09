@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { hasForeignMod, isMod } from "../platform";
 import { api } from "../ipc/api";
-import type { CompareResult, FileContent, LineEnding } from "../ipc/types";
+import type { CompareResult, DiffOptions, FileContent, LineEnding } from "../ipc/types";
+import { sameDiffOptions } from "../editor/diffOptions";
 import { CompareController, type CompareSnapshot, type CopyDir, type Mode } from "../editor/compareController";
 import { fileTabHandles, recompareHandles, useStore, type Tab } from "../store";
+import type { Key } from "../i18n";
 import { errorMessage, formatSize } from "../util";
 import { Minimap } from "./Minimap";
 import styles from "./FileTab.module.css";
@@ -13,6 +15,12 @@ type Side = "left" | "right";
 
 const ENCODINGS = ["UTF-8", "UTF-16LE", "UTF-16BE", "EUC-KR", "windows-1252", "Shift_JIS", "GBK", "Big5"];
 const LINE_ENDINGS: Array<[LineEnding, string]> = [["crLf", "CRLF"], ["lf", "LF"], ["cr", "CR"]];
+
+const OPTION_BUTTONS: Array<[keyof DiffOptions, Key, Key]> = [
+  ["ignoreWhitespace", "options.whitespace", "options.whitespaceTitle"],
+  ["ignoreCase", "options.case", "options.caseTitle"],
+  ["ignoreBlankLines", "options.blankLines", "options.blankLinesTitle"],
+];
 
 // CodeMirror's Accept copies from the right document; Reject copies from the left.
 const PHRASES = {
@@ -35,7 +43,7 @@ export function FileTab({ tab, active }: Props) {
   const dark = useStore((s) => s.isDark());
   const fontSize = useStore((s) => s.settings.fontSize);
   const collapseMin = useStore((s) => s.settings.collapseMinLines);
-  const { setDirty, setMode: storeSetMode, toast, askConfirm, askDirty } = useStore.getState();
+  const { setDirty, setMode: storeSetMode, setDiffOptions, toast, askConfirm, askDirty } = useStore.getState();
 
   const hostRef = useRef<HTMLDivElement>(null);
   const [ctrl, setCtrl] = useState<CompareController | null>(null);
@@ -47,7 +55,7 @@ export function FileTab({ tab, active }: Props) {
   /** Sides whose line ending was changed (saved even without text edits). */
   const [leMod, setLeMod] = useState({ left: false, right: false });
 
-  const built = useRef<{ left: string; right: string; hunks: number[] } | null>(null);
+  const built = useRef<{ left: string; right: string; hunks: number[]; options: DiffOptions } | null>(null);
   const encodings = useRef<{ leftEncoding?: string; rightEncoding?: string }>({});
   const snapRef = useRef(snap);
   const metaRef = useRef(meta);
@@ -76,6 +84,8 @@ export function FileTab({ tab, active }: Props) {
   const loadGen = useRef(0);
   const modeRef = useRef<Mode>(tab.mode);
   modeRef.current = tab.mode;
+  const optionsRef = useRef<DiffOptions>(tab.options);
+  optionsRef.current = tab.options;
   const settingsRef = useRef({ fontSize, collapseMin, dark, lang });
   settingsRef.current = { fontSize, collapseMin, dark, lang };
 
@@ -108,7 +118,7 @@ export function FileTab({ tab, active }: Props) {
     setPhase("loading");
     ctrl.setLocked(true); // nothing typed while the new content is on its way would survive
     try {
-      const res = await api.openCompare(tab.left, tab.right, encodings.current);
+      const res = await api.openCompare(tab.left, tab.right, { ...encodings.current, ...optionsRef.current });
       if (gen !== loadGen.current) return; // superseded by a newer load, or the tab was closed
       updateLeMod({ left: false, right: false });
       if (res.left.isBinary || res.right.isBinary) {
@@ -119,8 +129,8 @@ export function FileTab({ tab, active }: Props) {
       }
       setBinary(null);
       updateMeta({ left: res.left, right: res.right });
-      built.current = { left: res.left.text, right: res.right.text, hunks: res.hunks };
-      ctrl.build(modeRef.current, res.left.text, res.right.text, res.hunks, true);
+      built.current = { left: res.left.text, right: res.right.text, hunks: res.hunks, options: optionsRef.current };
+      ctrl.build(modeRef.current, res.left.text, res.right.text, res.hunks, true, optionsRef.current);
       setPhase("ready");
       if (res.hunks.length > 0) ctrl.goTo(0);
     } catch (e) {
@@ -196,11 +206,12 @@ export function FileTab({ tab, active }: Props) {
                 if (fresh.isBinary) throw new Error(useStore.getState().t("file.binaryTitle"));
                 const current = c.getDocs();
                 const texts = { left: current.left.toString(), right: current.right.toString(), [side]: fresh.text };
-                const hunks = await api.diffText(texts.left, texts.right);
+                const options = optionsRef.current;
+                const hunks = await api.diffText(texts.left, texts.right, options);
                 const now = c.getDocs();
                 if (!now.left.eq(current.left) || !now.right.eq(current.right)) return false;
-                built.current = { ...texts, hunks };
-                c.build(modeRef.current, texts.left, texts.right, hunks, false);
+                built.current = { ...texts, hunks, options };
+                c.build(modeRef.current, texts.left, texts.right, hunks, false, options);
                 c.markSaved(side, c.getDocs()[side]);
                 const updated = metaRef.current && { ...metaRef.current, [side]: fresh };
                 if (updated) updateMeta(updated);
@@ -258,12 +269,15 @@ export function FileTab({ tab, active }: Props) {
           const docs = ctrl.getDocs();
           const texts = { left: docs.left.toString(), right: docs.right.toString() };
           const b = built.current;
+          const options = optionsRef.current;
           const hunks =
-            b && b.left === texts.left && b.right === texts.right ? b.hunks : await api.diffText(texts.left, texts.right);
+            b && b.left === texts.left && b.right === texts.right && sameDiffOptions(b.options, options)
+              ? b.hunks
+              : await api.diffText(texts.left, texts.right, options);
           const now = ctrl.getDocs();
           if (!now.left.eq(docs.left) || !now.right.eq(docs.right)) continue; // changed meanwhile
-          built.current = { ...texts, hunks };
-          ctrl.build(mode, texts.left, texts.right, hunks, false);
+          built.current = { ...texts, hunks, options };
+          ctrl.build(mode, texts.left, texts.right, hunks, false, options);
           ctrl.goTo(0);
           return true;
         }
@@ -288,6 +302,19 @@ export function FileTab({ tab, active }: Props) {
       modeRef.current = mode;
       storeSetMode(tab.id, mode);
     }
+  };
+
+  /** Toggles comparison options: only the diff is redone, the texts (and unsaved edits) are kept. */
+  const changeOptions = async (patch: Partial<DiffOptions>) => {
+    if (phase !== "ready" || busy.current || saving.current || useStore.getState().dialog) return;
+    // Rebuilding the views drops the undo history; ask rather than lose it silently.
+    if (ctrl?.hasHistory() && !(await askConfirm(t("options.historyLost")))) return;
+    if (phaseRef.current !== "ready" || busy.current || saving.current) return;
+    const previous = optionsRef.current;
+    const next = { ...previous, ...patch };
+    optionsRef.current = next;
+    setDiffOptions(tab.id, next);
+    if (!(await rebuild(modeRef.current))) setDiffOptions(tab.id, previous);
   };
 
   const recompare = useCallback(async () => {
@@ -410,6 +437,19 @@ export function FileTab({ tab, active }: Props) {
           <button className={`btn ${tab.mode === "split" ? "active" : ""}`} disabled={!ready} onClick={() => void setMode("split")}>{t("toolbar.split")}</button>
           <button className={`btn ${tab.mode === "unified" ? "active" : ""}`} disabled={!ready} onClick={() => void setMode("unified")}>{t("toolbar.unified")}</button>
         </div>
+        <span className="sep" />
+        {OPTION_BUTTONS.map(([key, label, title]) => (
+          <button
+            key={key}
+            className={`btn ${tab.options[key] ? "active" : ""}`}
+            aria-pressed={tab.options[key]}
+            disabled={!ready}
+            title={t(title)}
+            onClick={() => void changeOptions({ [key]: !tab.options[key] })}
+          >
+            {t(label)}
+          </button>
+        ))}
         <span className="sep" />
         <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.prev()} title={t("toolbar.prev")}>↑</button>
         <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.next()} title={t("toolbar.next")}>↓</button>

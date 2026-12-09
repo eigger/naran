@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { diffLinesWith } from "./diffOptions";
 import { changesFromHunks, hunksValid, lineStarts, makeOverride } from "./hunks";
 
 const spans = (cs: ReturnType<typeof changesFromHunks>) => cs.map((c) => [c.fromA, c.toA, c.fromB, c.toB]);
@@ -88,5 +89,48 @@ describe("makeOverride", () => {
     const c = o("one\nthree\nx\n", "one\nthree!\nx\n");
     expect(c.length).toBeGreaterThan(0);
     for (const ch of c) expect(ch.fromA).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe("comparison options", () => {
+  const ci = { ignoreWhitespace: false, ignoreCase: true, ignoreBlankLines: false };
+  const ws = { ignoreWhitespace: true, ignoreCase: false, ignoreBlankLines: false };
+  const blank = { ignoreWhitespace: false, ignoreCase: false, ignoreBlankLines: true };
+
+  it("does not highlight case-only differences inside a changed line", () => {
+    const a = "Hello World foo\n";
+    const b = "hello WORLD bar\n";
+    const plain = spans(changesFromHunks(a, b, [0, 1, 0, 1]));
+    const folded = spans(changesFromHunks(a, b, [0, 1, 0, 1], ci));
+    expect(Math.min(...plain.map((c) => c[0]))).toBeLessThan(12); // case differences are highlighted
+    // Only "foo" -> "bar" remains highlighted.
+    for (const [fromA] of folded) expect(fromA).toBeGreaterThanOrEqual(12);
+    expect(folded.length).toBeGreaterThan(0);
+    for (const [, toA] of folded) expect(toA).toBeLessThanOrEqual(15);
+  });
+
+  it("does not highlight whitespace-only differences inside a changed line", () => {
+    const a = "a  b c\n";
+    const b = "ab  d\n";
+    const out = changesFromHunks(a, b, [0, 1, 0, 1], ws);
+    expect(out.length).toBeGreaterThan(0);
+    for (const c of out) expect(a.slice(c.fromA, c.toA).trim()).not.toBe("");
+  });
+
+  it("falls back to the whole hunk if every word change is ignorable", () => {
+    const out = changesFromHunks("x\nA\n", "x\na\n", [1, 2, 1, 2], ci);
+    expect(spans(out)).toEqual([[2, 4, 2, 4]]);
+  });
+
+  it("re-diffs edited documents under the same options", () => {
+    const override = makeOverride("a\nb\n", "a\nb\n", [], blank);
+    // Edited right side gets blank lines: still no change.
+    expect(override("a\nb\n", "a\n\nb\n\n")).toEqual([]);
+    // A real edit is found, blank lines around it are not part of the change.
+    const out = override("a\n\nb\n", "a\nB\n");
+    expect(out.length).toBeGreaterThan(0);
+    expect(diffLinesWith("a\n\nb\n", "a\nB\n", blank)).toEqual([2, 3, 1, 2]);
+    const noBlank = makeOverride("a\n", "a\n", [], ws);
+    expect(noBlank("a b\n", "ab\n")).toEqual([]);
   });
 });

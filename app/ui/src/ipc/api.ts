@@ -4,6 +4,7 @@
 import type {
   CompareOptions,
   CompareResult,
+  DiffOptions,
   FileContent,
   FolderOptions,
   FolderProgress,
@@ -36,7 +37,8 @@ export const api = {
   ) => call<{ status: "saved" | "conflict"; fingerprint: string }>("save_file", { path, text, encoding, bom, lineEnding, lineEndingRuns, expectedFingerprint }),
   openCompare: (left: string, right: string, options?: CompareOptions) =>
     call<CompareResult>("open_compare", { left, right, options }),
-  diffText: (left: string, right: string) => call<number[]>("diff_text", { left, right }),
+  diffText: (left: string, right: string, options?: Partial<DiffOptions>) =>
+    call<number[]>("diff_text", { left, right, options }),
   classifyPaths: (left: string, right: string) => call<OpenRequest>("classify_paths", { left, right }),
   openFolderWindow: (left: string, right: string) => call<void>("open_folder_window", { left, right }),
   takeInitialRequests: () => call<OpenRequest[]>("take_initial_requests"),
