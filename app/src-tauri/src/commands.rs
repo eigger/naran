@@ -15,6 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::cli::{self, OpenRequest, RequestKind};
 use crate::finder;
+use crate::recent::{self, RecentEntry, RecentKind};
 use crate::settings::{self, Settings};
 use crate::watcher::FileWatcher;
 
@@ -355,6 +356,32 @@ pub async fn set_settings(
     patch: serde_json::Map<String, serde_json::Value>,
 ) -> Result<Settings, Error> {
     blocking(move || settings::update(patch)).await
+}
+
+#[tauri::command]
+pub async fn get_recent() -> Result<Vec<RecentEntry>, Error> {
+    blocking(recent::list).await
+}
+
+/// Which of the given paths exist (a separate call so a slow drive never delays the list).
+#[tauri::command]
+pub async fn paths_exist(paths: Vec<String>) -> Result<Vec<bool>, Error> {
+    blocking(move || Ok(recent::existing(paths))).await
+}
+
+#[tauri::command]
+pub async fn record_recent(kind: RecentKind, left: String, right: String) -> Result<(), Error> {
+    blocking(move || recent::record(kind, left, right)).await
+}
+
+#[tauri::command]
+pub async fn remove_recent(kind: RecentKind, left: String, right: String) -> Result<(), Error> {
+    blocking(move || recent::remove_entry(kind, left, right)).await
+}
+
+#[tauri::command]
+pub async fn clear_recent() -> Result<(), Error> {
+    blocking(recent::clear).await
 }
 
 /// Runs blocking work whose error is a plain message for the UI.

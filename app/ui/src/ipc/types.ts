@@ -47,6 +47,21 @@ export interface CompareOptions extends Partial<DiffOptions> {
 
 export type RequestKind = "file" | "folder" | "mismatch" | "missing" | "single";
 
+export type RecentKind = "file" | "folder";
+
+export interface RecentEntry {
+  kind: RecentKind;
+  left: string;
+  right: string;
+  /** Last opened time, ms since the Unix epoch. */
+  openedMs: number;
+}
+
+/** An entry plus whether either path no longer exists (filled in after the list is shown). */
+export interface RecentItem extends RecentEntry {
+  missing: boolean;
+}
+
 export interface OpenRequest {
   kind: RequestKind;
   left: string;
