@@ -1,21 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import filterPresets from "../../../../crates/naran-core/src/filter-presets.json";
 import { api } from "../ipc/api";
-import { findDifferenceRow, FOLDER_STATUSES, FolderModel, type FolderRow } from "../folder/model";
+import { findDifferenceRow, FOLDER_DIFFERENCES, FOLDER_STATUSES, FolderModel, isFileResult, type FolderRow } from "../folder/model";
 import { registerJob, unregisterJob } from "../folder/registry";
 import { FILE_FILTERS, type EntryStatus, type FileFilter, type SideInfo } from "../ipc/types";
 import { recompareHandles, useStore, type Tab } from "../store";
 import { errorMessage, formatDate, formatSize, joinPath } from "../util";
+import { useUpdateInProgress } from "./UpdateSettings";
 import { VirtualList, type VirtualListHandle } from "./VirtualList";
 import styles from "./FolderTab.module.css";
 
 type Props = { tab: Extract<Tab, { kind: "folder" }> };
 
 const ROW_HEIGHT = 28;
-const DIFFERENCE_FILTER = new Set<EntryStatus>(FOLDER_STATUSES.filter((status) => status !== "same"));
 
 export function FolderTab({ tab }: Props) {
   const t = useStore((s) => s.t);
+  const updating = useUpdateInProgress();
   const excludeNames = useStore((s) => s.settings.excludeNames);
   const compareContents = useStore((s) => s.settings.compareContents);
   const modelRef = useRef<FolderModel>(null as unknown as FolderModel);
@@ -34,9 +35,11 @@ export function FolderTab({ tab }: Props) {
     void useStore.getState().updateSettings({ filePatterns: value, ...(preset ? { fileFilter: preset } : {}) });
   };
   const [statuses, setStatuses] = useState<ReadonlySet<EntryStatus>>(
-    () => new Set(useStore.getState().settings.folderStatuses),
+    () => new Set(initialSettings.folderStatuses),
   );
+  const [filesOnly, setFilesOnly] = useState(initialSettings.folderFilesOnly);
   const [query, setQuery] = useState("");
+  const searchLabel = t(filesOnly ? "folder.searchPath" : "folder.search");
   const searchRef = useRef<HTMLInputElement>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
@@ -115,16 +118,18 @@ export function FolderTab({ tab }: Props) {
   };
 
   const rows = useMemo(
-    () => model.flatten({ statuses, query, collapsed }),
-    [model, version, statuses, query, collapsed], // eslint-disable-line react-hooks/exhaustive-deps
+    () => model.flatten({ statuses, query, collapsed, filesOnly }),
+    [model, version, statuses, query, collapsed, filesOnly], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const counts = useMemo(() => {
     const totals = { same: 0, different: 0, leftOnly: 0, rightOnly: 0, typeMismatch: 0, error: 0, pending: 0 };
-    for (const node of model.nodes.values()) totals[node.status]++;
+    for (const node of model.nodes.values()) {
+      if (!filesOnly || isFileResult(node)) totals[node.status]++;
+    }
     return totals;
-  }, [model, version]);
-  const differencesOnly = statuses.size === DIFFERENCE_FILTER.size && !statuses.has("same");
+  }, [model, version, filesOnly]);
+  const differencesOnly = statuses.size === FOLDER_DIFFERENCES.size && [...FOLDER_DIFFERENCES].every((status) => statuses.has(status));
 
   const selectStatuses = (next: ReadonlySet<EntryStatus>) => {
     setStatuses(next);
@@ -137,20 +142,31 @@ export function FolderTab({ tab }: Props) {
     selectStatuses(next);
   };
 
-  const moveDifference = useCallback((direction: 1 | -1) => {
-    const index = findDifferenceRow(rows, selected, direction);
-    if (index < 0) return;
+  const selectRow = useCallback((index: number) => {
     setSelected(rows[index].node.path);
     listRef.current?.focus();
     listRef.current?.scrollToIndex(index);
-  }, [rows, selected]);
+  }, [rows]);
+
+  const moveDifference = useCallback((direction: 1 | -1) => {
+    const index = findDifferenceRow(rows, selected, direction);
+    if (index >= 0) selectRow(index);
+  }, [rows, selected, selectRow]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const { activeId, dialog } = useStore.getState();
-      if (activeId !== tab.id || dialog || e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || e.metaKey) return;
+      if (activeId !== tab.id || dialog || updating || e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || e.metaKey) return;
       const key = e.key.toLowerCase();
-      if (e.ctrlKey && key === "f") {
+      if (!e.ctrlKey && (key === "arrowup" || key === "arrowdown")) {
+        const target = e.target;
+        if (target instanceof HTMLElement && (target.matches("input:not([type=checkbox]), select, textarea") || target.isContentEditable)) return;
+        if (rows.length === 0) return;
+        e.preventDefault();
+        const current = rows.findIndex((row) => row.node.path === selected);
+        const next = current < 0 ? 0 : current + (key === "arrowdown" ? 1 : -1);
+        selectRow(Math.max(0, Math.min(rows.length - 1, next)));
+      } else if (e.ctrlKey && key === "f") {
         searchRef.current?.focus();
         searchRef.current?.select();
       } else if ((e.ctrlKey && key === "n") || (!e.ctrlKey && key === "f8")) {
@@ -162,7 +178,7 @@ export function FolderTab({ tab }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [tab.id, moveDifference]);
+  }, [tab.id, updating, rows, selected, selectRow, moveDifference]);
 
   const toggle = (path: string) =>
     setCollapsed((c) => {
@@ -187,13 +203,10 @@ export function FolderTab({ tab }: Props) {
     const idx = Math.max(0, current);
     const move = (to: number) => {
       const i = Math.min(rows.length - 1, Math.max(0, to));
-      setSelected(rows[i].node.path);
-      listRef.current?.scrollToIndex(i);
+      selectRow(i);
     };
     const row = rows[idx];
     switch (e.key) {
-      case "ArrowDown": e.preventDefault(); return move(current + 1);
-      case "ArrowUp": e.preventDefault(); return move(idx - 1);
       case "PageDown": e.preventDefault(); return move(idx + 15);
       case "PageUp": e.preventDefault(); return move(idx - 15);
       case "Home": e.preventDefault(); return move(0);
@@ -232,7 +245,7 @@ export function FolderTab({ tab }: Props) {
             }
           }} />
         <button className="btn" onClick={() => applyPatterns(draftPatterns)}>{t("folder.applyPatterns")}</button>
-        <input ref={searchRef} className={`input ${styles.search}`} aria-label={t("folder.search")} title={`${t("folder.search")} (Ctrl+F)`} placeholder={t("folder.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input ref={searchRef} className={`input ${styles.search}`} aria-label={searchLabel} title={`${searchLabel} (Ctrl+F)`} placeholder={searchLabel} value={query} onChange={(e) => setQuery(e.target.value)} />
         <button className="btn icon" onClick={() => moveDifference(-1)} aria-label={t("toolbar.prev")} title={t("toolbar.prev")}>↑</button>
         <button className="btn icon" onClick={() => moveDifference(1)} aria-label={t("toolbar.next")} title={t("toolbar.next")}>↓</button>
         <label className={styles.check} title={t("folder.verifyContents.tip")}>
@@ -240,8 +253,20 @@ export function FolderTab({ tab }: Props) {
           {t("folder.verifyContents")}
         </label>
         <span className="sep" />
-        <button className="btn" onClick={() => setCollapsed(new Set())}>{t("folder.expandAll")}</button>
-        <button className="btn" onClick={() => setCollapsed(new Set(model.dirPaths()))}>{t("folder.collapseAll")}</button>
+        <label className={styles.check}>
+          <input type="checkbox" checked={filesOnly} onChange={(e) => {
+            const checked = e.target.checked;
+            setFilesOnly(checked);
+            void useStore.getState().updateSettings({ folderFilesOnly: checked });
+          }} />
+          {t("folder.filesOnly")}
+        </label>
+        {!filesOnly && (
+          <>
+            <button className="btn" onClick={() => setCollapsed(new Set())}>{t("folder.expandAll")}</button>
+            <button className="btn" onClick={() => setCollapsed(new Set(model.dirPaths()))}>{t("folder.collapseAll")}</button>
+          </>
+        )}
         <span className={styles.grow} />
         {model.running ? (
           <button className="btn" onClick={cancel}>{t("folder.cancel")}</button>
@@ -251,7 +276,7 @@ export function FolderTab({ tab }: Props) {
       </div>
       <div className={styles.filters} role="group" aria-label={t("folder.resultFilters")}>
         <button className={`btn ${statuses.size === 0 ? "active" : ""}`} aria-pressed={statuses.size === 0} onClick={() => selectStatuses(new Set())}>{t("folder.showAll")}</button>
-        <button className={`btn ${differencesOnly ? "active" : ""}`} aria-pressed={differencesOnly} onClick={() => selectStatuses(DIFFERENCE_FILTER)}>{t("folder.diffOnly")}</button>
+        <button className={`btn ${differencesOnly ? "active" : ""}`} aria-pressed={differencesOnly} onClick={() => selectStatuses(FOLDER_DIFFERENCES)}>{t("folder.diffOnly")}</button>
         <span className="sep" />
         {FOLDER_STATUSES.map((status) => (
           <button key={status} className={`btn ${statuses.has(status) ? "active" : ""}`} aria-pressed={statuses.has(status)} onClick={() => toggleStatus(status)}>
@@ -275,7 +300,7 @@ export function FolderTab({ tab }: Props) {
       {model.failed && <div className={styles.failBanner}>{t("folder.failed")}: {model.failed}</div>}
 
       <div className={`${styles.row} ${styles.head}`}>
-        <span>{t("folder.col.name")}</span>
+        <span>{t(filesOnly ? "folder.col.path" : "folder.col.name")}</span>
         <span className={styles.num}>{t("folder.col.left")}</span>
         <span>&nbsp;</span>
         <span>{t("folder.col.status")}</span>
@@ -297,20 +322,20 @@ export function FolderTab({ tab }: Props) {
               key={n.path}
               style={style}
               className={`${styles.row} ${styles[n.status]} ${selected === n.path ? styles.selected : ""}`}
-              onClick={() => setSelected(n.path)}
+              onClick={() => selectRow(i)}
               onDoubleClick={() => open(row)}
               title={n.error ?? n.path}
             >
-              <span className={styles.name} style={{ paddingLeft: 8 + n.depth * 16 }}>
+              <span className={styles.name} style={{ paddingLeft: filesOnly ? 8 : 8 + n.depth * 16 }}>
                 {row.isDir ? (
                   <button className={styles.twisty} onClick={(e) => { e.stopPropagation(); toggle(n.path); }} aria-label="toggle">
                     {row.expanded ? "▾" : "▸"}
                   </button>
                 ) : (
-                  <span className={styles.twisty} />
+                  !filesOnly && <span className={styles.twisty} />
                 )}
                 <span className={styles.icon}>{row.isDir ? "▤" : "≡"}</span>
-                <span className={styles.label}>{n.name}</span>
+                <span className={styles.label}>{filesOnly ? n.path : n.name}</span>
                 {row.isDir && row.changed > 0 && <span className={styles.badge}>{t("folder.changes", { n: row.changed.toLocaleString() })}</span>}
               </span>
               <span className={styles.num}>{side(n.left, row.isDir)}</span>

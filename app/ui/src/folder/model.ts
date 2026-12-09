@@ -2,7 +2,6 @@
 // large batches, so the model is mutated in place and the UI re-reads it through `subscribe`.
 
 import type {
-  EntryKind,
   EntryStatus,
   EntryUpdate,
   FolderEntry,
@@ -35,11 +34,18 @@ export interface FlattenOptions {
   statuses: ReadonlySet<EntryStatus>;
   query: string;
   collapsed: ReadonlySet<string>;
+  filesOnly?: boolean;
 }
 
-const DIFFERING: ReadonlySet<EntryStatus> = new Set(["different", "leftOnly", "rightOnly", "typeMismatch", "error"]);
+export const FOLDER_DIFFERENCES: ReadonlySet<EntryStatus> = new Set(["different", "leftOnly", "rightOnly", "typeMismatch", "error"]);
 
 export const FOLDER_STATUSES = ["same", "different", "leftOnly", "rightOnly", "typeMismatch", "error", "pending"] as const;
+
+export function isFileResult(node: FolderNode) {
+  const left = node.left?.kind;
+  const right = node.right?.kind;
+  return left === "file" || right === "file" || (left !== "dir" && right !== "dir");
+}
 
 export function findDifferenceRow(rows: readonly FolderRow[], selected: string | null, direction: 1 | -1) {
   const current = rows.findIndex(({ node }) => node.path === selected);
@@ -47,14 +53,10 @@ export function findDifferenceRow(rows: readonly FolderRow[], selected: string |
   for (let step = 1; step <= rows.length; step++) {
     const index = (start + step * direction + rows.length) % rows.length;
     const { node, isDir, expanded } = rows[index];
-    if (!DIFFERING.has(node.status)) continue;
+    if (!FOLDER_DIFFERENCES.has(node.status)) continue;
     if (!isDir || !expanded || node.status !== "different" || node.children.length === 0) return index;
   }
   return -1;
-}
-
-export function sideKind(n: FolderNode): EntryKind | null {
-  return n.left?.kind ?? n.right?.kind ?? null;
 }
 
 export class FolderModel {
@@ -153,7 +155,7 @@ export class FolderModel {
   }
 
   private isDir(n: FolderNode) {
-    return n.children.length > 0 || sideKind(n) === "dir";
+    return n.children.length > 0 || n.left?.kind === "dir" || n.right?.kind === "dir";
   }
 
   private sortPending() {
@@ -177,14 +179,25 @@ export class FolderModel {
 
   /** Visible rows for the current filters (memoized per model version and options). */
   flatten(opts: FlattenOptions): FolderRow[] {
-    const key = JSON.stringify([[...opts.statuses].sort(), opts.query, [...opts.collapsed]]);
+    const key = JSON.stringify([[...opts.statuses].sort(), opts.query, opts.filesOnly ? null : [...opts.collapsed]]);
     if (this.cache && this.cache.version === this.version && this.cache.key === key) return this.cache.rows;
-    this.sortPending();
     const q = opts.query.trim().toLowerCase();
-    const rows: FolderRow[] = [];
 
     const selfMatches = (n: FolderNode) =>
-      (opts.statuses.size === 0 || opts.statuses.has(n.status)) && (!q || n.name.toLowerCase().includes(q));
+      (opts.statuses.size === 0 || opts.statuses.has(n.status)) &&
+      (!q || (opts.filesOnly ? n.path : n.name).toLowerCase().includes(q));
+
+    if (opts.filesOnly) {
+      const rows = [...this.nodes.values()]
+        .filter((n) => isFileResult(n) && selfMatches(n))
+        .sort((a, b) => a.path.localeCompare(b.path))
+        .map((node) => ({ node, isDir: false, expanded: false, changed: 0 }));
+      this.cache = { version: this.version, key, rows };
+      return rows;
+    }
+
+    this.sortPending();
+    const rows: FolderRow[] = [];
 
     // Returns [visible, changedFileCount]; pushes rows in display order.
     const visit = (path: string, emit: boolean): [boolean, number] => {
@@ -194,7 +207,7 @@ export class FolderModel {
       if (!dir) {
         const vis = selfMatches(n);
         if (vis && emit) rows.push({ node: n, isDir: false, expanded: false, changed: 0 });
-        return [vis, DIFFERING.has(n.status) ? 1 : 0];
+        return [vis, FOLDER_DIFFERENCES.has(n.status) ? 1 : 0];
       }
       const at = rows.length;
       let anyChild = false;
@@ -204,8 +217,9 @@ export class FolderModel {
         anyChild ||= v;
         changed += ch;
       }
-      // A folder is shown when it (or a descendant) passes the filters.
-      const vis = anyChild || selfMatches(n);
+      // A paired folder's aggregate status can come from a child excluded by the current filters.
+      const aggregate = n.status === "different" && n.left?.kind === "dir" && n.right?.kind === "dir";
+      const vis = anyChild || (selfMatches(n) && (!aggregate || opts.statuses.size === 0));
       if (vis && emit) rows.splice(at, 0, { node: n, isDir: true, expanded: !collapsed, changed });
       return [vis, changed];
     };
