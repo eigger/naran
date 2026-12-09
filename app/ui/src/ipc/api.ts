@@ -11,6 +11,8 @@ import type {
   EolRun,
   LineEnding,
   OpenRequest,
+  RecentItem,
+  RecentKind,
   Settings,
 } from "./types";
 import { mock } from "./mock";
@@ -44,6 +46,10 @@ export const api = {
     call<number>("compare_folders", { left, right, options }),
   cancelJob: (jobId: number) => call<boolean>("cancel_job", { jobId }),
   getSettings: () => call<Settings>("get_settings"),
+  getRecent: () => call<RecentItem[]>("get_recent"),
+  recordRecent: (kind: RecentKind, left: string, right: string) => call<void>("record_recent", { kind, left, right }),
+  removeRecent: (kind: RecentKind, left: string, right: string) => call<void>("remove_recent", { kind, left, right }),
+  clearRecent: () => call<void>("clear_recent"),
   setSettings: (patch: Partial<Settings>) => call<Settings>("set_settings", { patch }),
 };
 

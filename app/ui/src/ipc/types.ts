@@ -41,6 +41,18 @@ export interface CompareOptions {
 
 export type RequestKind = "file" | "folder" | "mismatch" | "missing" | "single";
 
+export type RecentKind = "file" | "folder";
+
+export interface RecentItem {
+  kind: RecentKind;
+  left: string;
+  right: string;
+  /** Last opened time, ms since the Unix epoch. */
+  openedMs: number;
+  /** True when either path no longer exists. */
+  missing: boolean;
+}
+
 export interface OpenRequest {
   kind: RequestKind;
   left: string;

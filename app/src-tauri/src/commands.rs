@@ -15,6 +15,7 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::cli::{self, OpenRequest, RequestKind};
 use crate::finder;
+use crate::recent::{self, RecentItem, RecentKind};
 use crate::settings::{self, Settings};
 
 /// Minimum spacing between `folder-progress` events.
@@ -310,6 +311,26 @@ pub async fn set_settings(
     patch: serde_json::Map<String, serde_json::Value>,
 ) -> Result<Settings, Error> {
     blocking(move || settings::update(patch)).await
+}
+
+#[tauri::command]
+pub async fn get_recent() -> Result<Vec<RecentItem>, Error> {
+    blocking(|| Ok(recent::list())).await
+}
+
+#[tauri::command]
+pub async fn record_recent(kind: RecentKind, left: String, right: String) -> Result<(), Error> {
+    blocking(move || recent::record(kind, left, right)).await
+}
+
+#[tauri::command]
+pub async fn remove_recent(kind: RecentKind, left: String, right: String) -> Result<(), Error> {
+    blocking(move || recent::remove_entry(kind, left, right)).await
+}
+
+#[tauri::command]
+pub async fn clear_recent() -> Result<(), Error> {
+    blocking(recent::clear).await
 }
 
 /// Runs blocking work whose error is a plain message for the UI.

@@ -258,9 +258,12 @@ export const useStore = create<State>((set, get) => ({
     const { t } = get();
     switch (req.kind) {
       case "file":
-        return get().openFileCompare(req.left, req.right, replaceId);
       case "folder":
-        return get().openFolderCompare(req.left, req.right, replaceId);
+        // Every UI, CLI and shell-menu open ends here. History is best effort, never blocking.
+        void api.recordRecent(req.kind, req.left, req.right).catch(() => {});
+        return req.kind === "file"
+          ? get().openFileCompare(req.left, req.right, replaceId)
+          : get().openFolderCompare(req.left, req.right, replaceId);
       case "mismatch":
         return get().toast(t("open.mismatch"), "error");
       case "missing":
