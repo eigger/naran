@@ -11,6 +11,7 @@ import {
   StateEffect,
   StateField,
   Text,
+  Transaction,
   type ChangeSpec,
   type Extension,
 } from "@codemirror/state";
@@ -40,7 +41,6 @@ import { search, searchKeymap } from "@codemirror/search";
 import {
   Change,
   Chunk,
-  type DiffConfig,
   MergeView,
   acceptChunk,
   getChunks,
@@ -50,8 +50,8 @@ import {
   updateOriginalDoc,
 } from "@codemirror/merge";
 import { makeOverride } from "./hunks";
-import { diffConfigFor } from "./fullRediff";
-import { blankPads, type Pad } from "./alignment";
+import { diffConfigFor, type FullRediffConfig } from "./fullRediff";
+import { blankPads, needsAlign, type Pad } from "./alignment";
 import { NO_DIFF_OPTIONS, type DiffOptions } from "./diffOptions";
 
 export type Mode = "split" | "unified";
@@ -68,6 +68,8 @@ export interface CompareSnapshot {
   col: number;
   /** Increments when geometry or chunks changed (minimap refresh). */
   layoutVersion: number;
+  /** A full re-diff is pending (big files with length-changing options); copying is disabled. */
+  rediffPending: boolean;
 }
 
 export interface Marker {
@@ -81,6 +83,8 @@ export interface ControllerOptions {
   collapseMinLines: number;
   dark: boolean;
   showWhitespace?: boolean;
+  /** Full re-diff of the current texts (Rust). Without it, the JS diff is used. */
+  rediff?(left: string, right: string, options: DiffOptions): Promise<number[]>;
   phrases: Record<string, string>;
   onChange(s: CompareSnapshot): void;
 }
@@ -168,7 +172,12 @@ export class CompareController {
   /** Wraps `unifiedMergeView` so its collapse settings can be reconfigured in place. */
   private unified = new Compartment();
   private override: ((a: string, b: string) => readonly Change[]) | null = null;
-  private diffConf: DiffConfig | null = null;
+  private diffConf: FullRediffConfig | null = null;
+  /** True while a deferred full re-diff is owed: chunks are only mapped, copy actions are off. */
+  private stale = false;
+  private rediffTimer: ReturnType<typeof setTimeout> | null = null;
+  private alignChunks: unknown = null;
+  private alignHeight = 0;
   private diffOptions: DiffOptions = NO_DIFF_OPTIONS;
   private alignQueued = false;
   private padKey = "";
@@ -204,6 +213,8 @@ export class CompareController {
     const override = makeOverride(left, right, hunks, diffOptions);
     this.override = override;
     const diffConfig = diffConfigFor(override, diffOptions);
+    this.clearStale();
+    diffConfig.onStale = () => this.markStale();
     this.diffConf = diffConfig;
     this.diffOptions = diffOptions;
     this.padKey = "";
@@ -287,6 +298,8 @@ export class CompareController {
       }
     }
     const heights = [mv.a.defaultLineHeight, mv.b.defaultLineHeight];
+    this.alignChunks = mv.chunks;
+    this.alignHeight = heights[0];
     const key = JSON.stringify([pads, heights]);
     if (key === this.padKey) return;
     this.padKey = key;
@@ -324,7 +337,20 @@ export class CompareController {
         if (this.building) return;
         // Padding-only transactions must not trigger another alignment pass.
         if (!u.docChanged && u.transactions.length > 0 && u.transactions.every((tr) => tr.effects.length > 0 && tr.effects.every((e) => e.is(setPads)))) return;
-        this.scheduleAlign();
+        const mv = this.mv;
+        if (
+          mv &&
+          this.diffOptions.ignoreBlankLines &&
+          needsAlign({
+            docChanged: u.docChanged,
+            chunks: mv.chunks,
+            lastChunks: this.alignChunks,
+            lineHeight: u.view.defaultLineHeight,
+            lastLineHeight: this.alignHeight,
+          })
+        ) {
+          this.scheduleAlign();
+        }
         if (u.focusChanged && u.view.hasFocus) this.lastFocused = u.view;
         if (u.docChanged || u.transactions.some((tr) => tr.effects.length > 0)) this.refreshDirty();
         this.emit(u.docChanged || u.geometryChanged);
@@ -351,6 +377,54 @@ export class CompareController {
     return wrap;
   }
 
+  // --- Deferred full re-diff (big files, options that change line lengths) ------------------------
+
+  private markStale() {
+    this.stale = true;
+    if (this.rediffTimer) clearTimeout(this.rediffTimer);
+    this.rediffTimer = setTimeout(() => void this.landRediff(), 250);
+  }
+
+  private clearStale() {
+    this.stale = false;
+    if (this.rediffTimer) clearTimeout(this.rediffTimer);
+    this.rediffTimer = null;
+  }
+
+  /** Computes the full diff of the current texts and swaps it in once the user paused typing. */
+  private async landRediff() {
+    this.rediffTimer = null;
+    const conf = this.diffConf;
+    if (this.dead || this.building || !this.stale || !conf) return;
+    const docs = this.getDocs();
+    const options = this.diffOptions;
+    let hunks: number[] | null = null;
+    try {
+      if (this.opts.rediff) hunks = await this.opts.rediff(docs.left.toString(), docs.right.toString(), options);
+    } catch {
+      hunks = null; // fall back to the JS diff below
+    }
+    if (this.dead || this.diffConf !== conf || !this.stale) return;
+    const now = this.getDocs();
+    if (!now.left.eq(docs.left) || !now.right.eq(docs.right)) return void this.markStale(); // typed meanwhile
+    if (hunks) conf.override = makeOverride(docs.left.toString(), docs.right.toString(), hunks, options);
+    const view = this.mv?.b ?? this.uv;
+    if (view && view.state.doc.length > 0) {
+      // A same-text replacement makes MergeView recompute its chunks through the wrapped update.
+      conf.fullNow = true;
+      try {
+        view.dispatch({
+          changes: { from: 0, to: 1, insert: view.state.sliceDoc(0, 1) },
+          annotations: Transaction.addToHistory.of(false),
+        });
+      } finally {
+        conf.fullNow = false;
+      }
+    }
+    this.clearStale();
+    this.emit(true);
+  }
+
   private teardown() {
     this.mv?.destroy();
     this.uv?.destroy();
@@ -361,6 +435,7 @@ export class CompareController {
 
   destroy() {
     this.dead = true;
+    this.clearStale();
     this.teardown();
   }
 
@@ -452,6 +527,7 @@ export class CompareController {
       line: line?.number ?? 1,
       col: line ? head - line.from + 1 : 1,
       layoutVersion: this.layoutVersion,
+      rediffPending: this.stale,
     });
   }
 
@@ -564,6 +640,7 @@ export class CompareController {
 
   /** Copies one difference block. `ltr` = left onto right, `rtl` = right onto left. */
   copyChunk(i: number, dir: CopyDir) {
+    if (this.stale) return;
     const chunks = this.chunks();
     const c = chunks[i];
     if (!c) return;
@@ -586,6 +663,7 @@ export class CompareController {
   }
 
   copyAll(dir: CopyDir) {
+    if (this.stale) return;
     if (this.mv) {
       const [src, dst] = dir === "ltr" ? [this.mv.a, this.mv.b] : [this.mv.b, this.mv.a];
       const specs: ChangeSpec[] = this.chunks().map((c) => this.copySpec(c, src, dst, dir));

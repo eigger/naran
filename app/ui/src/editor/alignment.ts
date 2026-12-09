@@ -52,3 +52,17 @@ export function blankPads(a: readonly string[], b: readonly string[], hunks: Arr
   gap(pa, a.length, pb, b.length);
   return out;
 }
+
+/**
+ * Whether the pads must be recomputed after a view update. Scrolling, cursor moves and focus
+ * changes must not (the computation is O(lines)): only edits, new chunks, or a new line height.
+ */
+export function needsAlign(s: {
+  docChanged: boolean;
+  chunks: unknown;
+  lastChunks: unknown;
+  lineHeight: number;
+  lastLineHeight: number;
+}): boolean {
+  return s.docChanged || s.chunks !== s.lastChunks || s.lineHeight !== s.lastLineHeight;
+}

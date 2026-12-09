@@ -35,7 +35,7 @@ const PHRASES = {
 } as const;
 
 const EMPTY: CompareSnapshot = {
-  dirtyLeft: false, dirtyRight: false, chunkCount: 0, current: -1, line: 1, col: 1, layoutVersion: 0,
+  dirtyLeft: false, dirtyRight: false, chunkCount: 0, current: -1, line: 1, col: 1, layoutVersion: 0, rediffPending: false,
 };
 
 export function FileTab({ tab, active }: Props) {
@@ -101,6 +101,7 @@ export function FileTab({ tab, active }: Props) {
       collapseMinLines: s.collapseMin,
       dark: s.dark,
       showWhitespace: s.showWhitespace,
+      rediff: (left, right, options) => api.diffText(left, right, options),
       phrases: PHRASES[s.lang],
       onChange: (snapshot) => {
         snapRef.current = snapshot;
@@ -467,10 +468,10 @@ export function FileTab({ tab, active }: Props) {
         <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.next()} title={t("toolbar.next")}>↓</button>
         <span className={styles.diffCount}>{ready ? diffText : ""}</span>
         <span className="sep" />
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => copy("ltr")} title={t("toolbar.copyRight")}>→</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => copy("rtl")} title={t("toolbar.copyLeft")}>←</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.copyAll("ltr")} title={t("toolbar.allRight")}>⇉</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.copyAll("rtl")} title={t("toolbar.allLeft")}>⇇</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("ltr")} title={t("toolbar.copyRight")}>→</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("rtl")} title={t("toolbar.copyLeft")}>←</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => ctrl?.copyAll("ltr")} title={t("toolbar.allRight")}>⇉</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => ctrl?.copyAll("rtl")} title={t("toolbar.allLeft")}>⇇</button>
         <span className="sep" />
         <button className="btn icon" disabled={!ready} onClick={() => ctrl?.undo()} title={t("toolbar.undo")}>↶</button>
         <button className="btn icon" disabled={!ready} onClick={() => ctrl?.redo()} title={t("toolbar.redo")}>↷</button>

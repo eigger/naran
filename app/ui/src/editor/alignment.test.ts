@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blankPads } from "./alignment";
+import { blankPads, needsAlign } from "./alignment";
 import { diffLinesWith } from "./diffOptions";
 
 const blank = { ignoreWhitespace: false, ignoreCase: false, ignoreBlankLines: true };
@@ -42,5 +42,18 @@ describe("blankPads", () => {
 
   it("whitespace-only lines count as blank", () => {
     expect(pads("a\n   \nb", "a\nb")).toEqual({ a: [], b: [[1, 1]] });
+  });
+});
+
+describe("needsAlign", () => {
+  const chunks = [{}];
+  const base = { docChanged: false, chunks, lastChunks: chunks, lineHeight: 18, lastLineHeight: 18 };
+  it("skips scrolling, selection and focus updates (nothing changed)", () => {
+    expect(needsAlign(base)).toBe(false);
+  });
+  it("recomputes after edits, new chunks, or a new line height", () => {
+    expect(needsAlign({ ...base, docChanged: true })).toBe(true);
+    expect(needsAlign({ ...base, chunks: [{}] })).toBe(true);
+    expect(needsAlign({ ...base, lineHeight: 20 })).toBe(true);
   });
 });
