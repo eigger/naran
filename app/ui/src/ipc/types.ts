@@ -46,12 +46,29 @@ export interface OpenRequest {
   right: string;
 }
 
+export const FILE_FILTERS = {
+  all: null,
+  csharp: "C#",
+  cpp: "C++",
+  mfc: "MFC",
+  java: "Java / Kotlin",
+  python: "Python",
+  web: "Web",
+  rust: "Rust",
+} as const;
+
+export type FileFilter = keyof typeof FILE_FILTERS;
+export type ViewMode = "split" | "unified";
+
 export interface Settings {
   theme: "system" | "light" | "dark";
   language: "system" | "ko" | "en";
   fontSize: number;
   collapseMinLines: number;
   excludeNames: string[];
+  fileFilter: FileFilter;
+  fileViewMode: ViewMode;
+  folderStatuses: EntryStatus[];
   /** Folder compare: verify file contents (true) or trust size + modification time (false). */
   compareContents: boolean;
 }
@@ -115,4 +132,5 @@ export interface FolderOptions {
   compareContents?: boolean;
   mtimeToleranceMs?: number;
   excludeNames?: string[];
+  fileFilter?: FileFilter;
 }

@@ -40,7 +40,8 @@ function lcsHunks(a: string, b: string): number[] {
 }
 
 let settings: Settings = {
-  theme: "system", language: "system", fontSize: 13, collapseMinLines: 8, excludeNames: [".git", "node_modules"], compareContents: true,
+  theme: "system", language: "system", fontSize: 13, collapseMinLines: 8, excludeNames: [".git", "node_modules"],
+  fileFilter: "all", fileViewMode: "split", folderStatuses: [], compareContents: true,
 };
 let job = 0;
 
@@ -62,7 +63,7 @@ export const mock = {
       case "classify_paths": return { kind: String(args.left).endsWith("\\") ? "folder" : "file", left: args.left, right: args.right } as T;
       case "take_initial_requests": return [] as T;
       case "get_settings": return settings as T;
-      case "set_settings": settings = args.settings as Settings; return settings as T;
+      case "set_settings": settings = { ...settings, ...args.patch as Partial<Settings> }; return settings as T;
       case "cancel_job": return true as T;
       case "compare_folders": {
         const id = ++job;

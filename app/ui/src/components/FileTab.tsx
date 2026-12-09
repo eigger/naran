@@ -215,9 +215,10 @@ export function FileTab({ tab, active }: Props) {
     if (mode === ctrl?.currentMode || phase !== "ready" || busy.current) return;
     // Rebuilding the views drops the undo history; ask rather than lose it silently.
     if (ctrl?.hasHistory() && !(await askConfirm(t("mode.historyLost")))) return;
-    storeSetMode(tab.id, mode);
-    modeRef.current = mode;
-    await rebuild(mode);
+    if (await rebuild(mode)) {
+      modeRef.current = mode;
+      storeSetMode(tab.id, mode);
+    }
   };
 
   const recompare = useCallback(async () => {

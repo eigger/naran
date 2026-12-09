@@ -6,12 +6,23 @@
 
 use std::path::{Path, PathBuf};
 
-use naran_core::Error;
+use naran_core::{
+    folder::{EntryStatus, FileFilter},
+    Error,
+};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 pub const FONT_SIZE_RANGE: (u32, u32) = (9, 28);
 pub const COLLAPSE_RANGE: (u32, u32) = (3, 1000);
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileViewMode {
+    #[default]
+    Split,
+    Unified,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -26,6 +37,12 @@ pub struct Settings {
     pub collapse_min_lines: u32,
     /// Folder compare: entry names to skip.
     pub exclude_names: Vec<String>,
+    /// File filter selected for the next folder comparison.
+    pub file_filter: FileFilter,
+    /// View mode selected for the next file comparison.
+    pub file_view_mode: FileViewMode,
+    /// Folder result statuses selected for the next comparison. Empty means all.
+    pub folder_statuses: Vec<EntryStatus>,
     /// Folder compare: `true` verifies file contents, `false` trusts size + modification time.
     pub compare_contents: bool,
 }
@@ -38,6 +55,9 @@ impl Default for Settings {
             font_size: 13,
             collapse_min_lines: 8,
             exclude_names: vec![".git".into(), "node_modules".into()],
+            file_filter: FileFilter::default(),
+            file_view_mode: FileViewMode::default(),
+            folder_statuses: Vec::new(),
             compare_contents: true,
         }
     }
@@ -101,6 +121,33 @@ impl Settings {
                 Err(_) => false,
             },
         );
+        take("fileFilter", &mut |v| match FileFilter::deserialize(v) {
+            Ok(filter) => {
+                out.file_filter = filter;
+                true
+            }
+            Err(_) => false,
+        });
+        take(
+            "fileViewMode",
+            &mut |v| match FileViewMode::deserialize(v) {
+                Ok(mode) => {
+                    out.file_view_mode = mode;
+                    true
+                }
+                Err(_) => false,
+            },
+        );
+        take(
+            "folderStatuses",
+            &mut |v| match Vec::<EntryStatus>::deserialize(v) {
+                Ok(statuses) => {
+                    out.folder_statuses = statuses;
+                    true
+                }
+                Err(_) => false,
+            },
+        );
         take("compareContents", &mut |v| match v.as_bool() {
             Some(b) => {
                 out.compare_contents = b;
@@ -145,8 +192,63 @@ pub fn load() -> Settings {
     load_from(&settings_path())
 }
 
-pub fn save(settings: &Settings) -> Result<(), Error> {
-    save_to(&settings_path(), settings)
+pub fn update(patch: Map<String, Value>) -> Result<Settings, Error> {
+    update_at(&settings_path(), patch)
+}
+
+fn update_at(path: &Path, patch: Map<String, Value>) -> Result<Settings, Error> {
+    let _lock = lock_settings(path)?;
+    let mut value = serde_json::to_value(load_from(path)).expect("settings serialize");
+    value
+        .as_object_mut()
+        .expect("settings object")
+        .extend(patch);
+    let settings: Settings = serde_json::from_value(value).map_err(|e| Error::Io {
+        path: path.to_path_buf(),
+        source: std::io::Error::new(std::io::ErrorKind::InvalidData, e),
+    })?;
+    let settings = settings.sanitized();
+    save_to(path, &settings)?;
+    Ok(settings)
+}
+
+fn lock_settings(path: &Path) -> Result<std::fs::File, Error> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::time::{Duration, Instant};
+
+    let lock_path = path.with_file_name("settings.lock");
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|source| Error::Io {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+    }
+    // A separate file keeps the lock valid while settings.json is atomically replaced.
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut options = std::fs::OpenOptions::new();
+    options
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0);
+    loop {
+        match options.open(&lock_path) {
+            Ok(file) => return Ok(file),
+            Err(e)
+                if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION)
+                    && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(source) => {
+                return Err(Error::Io {
+                    path: lock_path,
+                    source,
+                })
+            }
+        }
+    }
 }
 
 fn backup_path(path: &Path) -> PathBuf {
@@ -191,19 +293,24 @@ mod tests {
         let (s, lossy) = Settings::from_value(&serde_json::json!({"theme": "dark"}));
         assert_eq!(s.theme, "dark");
         assert_eq!(s.collapse_min_lines, 8);
+        assert_eq!(s.file_filter, FileFilter::All);
+        assert_eq!(s.file_view_mode, FileViewMode::Split);
         assert!(!lossy);
     }
 
     #[test]
     fn one_bad_field_keeps_the_others() {
         let (s, lossy) = Settings::from_value(&serde_json::json!({
-            "theme": "dark", "fontSize": "huge", "collapseMinLines": 20, "language": "xx"
+            "theme": "dark", "fontSize": "huge", "collapseMinLines": 20, "language": "xx",
+            "fileFilter": "unknown", "fileViewMode": "unknown"
         }));
         assert!(lossy);
         assert_eq!(s.theme, "dark");
         assert_eq!(s.collapse_min_lines, 20);
         assert_eq!(s.font_size, 13);
         assert_eq!(s.language, "system");
+        assert_eq!(s.file_filter, FileFilter::All);
+        assert_eq!(s.file_view_mode, FileViewMode::Split);
     }
 
     #[test]
@@ -234,6 +341,9 @@ mod tests {
         let s = Settings {
             theme: "light".into(),
             compare_contents: false,
+            file_filter: FileFilter::Mfc,
+            file_view_mode: FileViewMode::Unified,
+            folder_statuses: vec![EntryStatus::Different, EntryStatus::LeftOnly],
             ..Settings::default()
         };
         save_to(&p, &s).unwrap();
@@ -243,6 +353,20 @@ mod tests {
         std::fs::write(&p, bytes).unwrap();
         assert_eq!(load_from(&p), s);
         assert!(!dir.path().join("sub").join("settings.json.bak").exists());
+    }
+
+    #[test]
+    fn concurrent_updates_merge_with_settings_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let patch = |key: &str, value: &str| Map::from_iter([(key.into(), Value::from(value))]);
+        std::thread::scope(|scope| {
+            scope.spawn(|| update_at(&path, patch("fileFilter", "mfc")).unwrap());
+            update_at(&path, patch("fileViewMode", "unified")).unwrap();
+        });
+        let settings = load_from(&path);
+        assert_eq!(settings.file_filter, FileFilter::Mfc);
+        assert_eq!(settings.file_view_mode, FileViewMode::Unified);
     }
 
     #[test]

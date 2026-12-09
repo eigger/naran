@@ -37,12 +37,13 @@ export const api = {
     call<CompareResult>("open_compare", { left, right, options }),
   diffText: (left: string, right: string) => call<number[]>("diff_text", { left, right }),
   classifyPaths: (left: string, right: string) => call<OpenRequest>("classify_paths", { left, right }),
+  openFolderWindow: (left: string, right: string) => call<void>("open_folder_window", { left, right }),
   takeInitialRequests: () => call<OpenRequest[]>("take_initial_requests"),
   compareFolders: (left: string, right: string, options?: FolderOptions) =>
     call<number>("compare_folders", { left, right, options }),
   cancelJob: (jobId: number) => call<boolean>("cancel_job", { jobId }),
   getSettings: () => call<Settings>("get_settings"),
-  setSettings: (settings: Settings) => call<Settings>("set_settings", { settings }),
+  setSettings: (patch: Partial<Settings>) => call<Settings>("set_settings", { patch }),
 };
 
 type Unlisten = () => void;

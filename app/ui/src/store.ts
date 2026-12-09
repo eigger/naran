@@ -1,10 +1,8 @@
 import { create } from "zustand";
-import { api } from "./ipc/api";
-import type { OpenRequest, Settings } from "./ipc/types";
+import { api, inTauri } from "./ipc/api";
+import type { OpenRequest, Settings, ViewMode } from "./ipc/types";
 import { resolveLang, translate, type Key, type Lang } from "./i18n";
 import { basename, errorMessage } from "./util";
-
-export type ViewMode = "split" | "unified";
 
 export type Tab =
   | { id: string; kind: "welcome"; left: string; right: string }
@@ -44,6 +42,9 @@ export const DEFAULT_SETTINGS: Settings = {
   fontSize: 13,
   collapseMinLines: 8,
   excludeNames: [".git", "node_modules"],
+  fileFilter: "all",
+  fileViewMode: "split",
+  folderStatuses: [],
   compareContents: true,
 };
 
@@ -87,6 +88,7 @@ interface State {
 let seq = 0;
 const nextId = () => `t${++seq}`;
 let toastSeq = 0;
+let pendingSettingsSave = Promise.resolve();
 
 export function tabTitle(tab: Tab, t: (k: Key) => string): string {
   if (tab.kind === "welcome") return t("tab.welcome");
@@ -113,7 +115,10 @@ export const useStore = create<State>((set, get) => ({
 
   async loadSettings() {
     try {
-      set({ settings: { ...DEFAULT_SETTINGS, ...(await api.getSettings()) } });
+      const save = pendingSettingsSave;
+      await save;
+      const settings = await api.getSettings();
+      if (save === pendingSettingsSave) set({ settings: { ...DEFAULT_SETTINGS, ...settings } });
     } catch (e) {
       get().toast(errorMessage(e), "error");
     }
@@ -121,11 +126,15 @@ export const useStore = create<State>((set, get) => ({
   async updateSettings(patch) {
     const next = { ...get().settings, ...patch };
     set({ settings: next });
-    try {
-      await api.setSettings(next);
-    } catch (e) {
-      get().toast(errorMessage(e), "error");
-    }
+    // Save patches in selection order so a slower write cannot restore an older choice.
+    pendingSettingsSave = pendingSettingsSave.then(async () => {
+      try {
+        await api.setSettings(patch);
+      } catch (e) {
+        get().toast(errorMessage(e), "error");
+      }
+    });
+    await pendingSettingsSave;
   },
   setSystemDark: (v) => set({ systemDark: v }),
 
@@ -139,8 +148,11 @@ export const useStore = create<State>((set, get) => ({
     set((s) => ({
       tabs: s.tabs.map((t) => (t.id === id && t.kind === "file" && t.dirty !== dirty ? { ...t, dirty } : t)),
     })),
-  setMode: (id, mode) =>
-    set((s) => ({ tabs: s.tabs.map((t) => (t.id === id && t.kind === "file" ? { ...t, mode } : t)) })),
+  setMode: (id, mode) => {
+    if (!get().tabs.some((tab) => tab.id === id && tab.kind === "file")) return;
+    set((s) => ({ tabs: s.tabs.map((t) => (t.id === id && t.kind === "file" ? { ...t, mode } : t)) }));
+    void get().updateSettings({ fileViewMode: mode });
+  },
 
   async closeTab(id) {
     const tab = get().tabs.find((t) => t.id === id);
@@ -172,14 +184,16 @@ export const useStore = create<State>((set, get) => ({
 
   async tryCloseAll() {
     const dirty = get().tabs.filter((t) => t.kind === "file" && t.dirty);
-    if (dirty.length === 0) return true;
-    const choice = await get().askDirty({
-      body: get().t("dirty.windowBody", { n: dirty.length }),
-      discardLabel: get().t("dirty.discardClose"),
-      saveLabel: get().t("dirty.saveAll"),
-    });
-    if (choice === "save") return get().saveAll();
-    return choice === "discard";
+    if (dirty.length > 0) {
+      const choice = await get().askDirty({
+        body: get().t("dirty.windowBody", { n: dirty.length }),
+        discardLabel: get().t("dirty.discardClose"),
+        saveLabel: get().t("dirty.saveAll"),
+      });
+      if (choice === "cancel" || (choice === "save" && !(await get().saveAll()))) return false;
+    }
+    await pendingSettingsSave;
+    return true;
   },
 
   async saveAll() {
@@ -195,7 +209,7 @@ export const useStore = create<State>((set, get) => ({
   openFileCompare(left, right, replaceId) {
     const existing = get().tabs.find((t) => t.kind === "file" && t.left === left && t.right === right);
     if (existing) return set({ activeId: existing.id });
-    const tab: Tab = { id: nextId(), kind: "file", left, right, dirty: false, mode: "split" };
+    const tab: Tab = { id: nextId(), kind: "file", left, right, dirty: false, mode: get().settings.fileViewMode };
     set((s) => placeTab(s, tab, replaceId));
   },
   openFolderCompare(left, right, replaceId) {
@@ -224,7 +238,13 @@ export const useStore = create<State>((set, get) => ({
   async openPair(left, right, replaceId) {
     if (!left.trim() || !right.trim()) return get().toast(get().t("open.needTwo"), "error");
     try {
-      get().handleRequest(await api.classifyPaths(left, right), replaceId);
+      const request = await api.classifyPaths(left, right);
+      if (inTauri && request.kind === "folder") {
+        await pendingSettingsSave;
+        await api.openFolderWindow(request.left, request.right);
+      } else {
+        get().handleRequest(request, replaceId);
+      }
     } catch (e) {
       get().toast(errorMessage(e), "error");
     }
