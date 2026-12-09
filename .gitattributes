@@ -1,0 +1,19 @@
+# Normalize text files to LF in the repository; checkout follows core.autocrlf.
+* text=auto
+
+# Windows-only scripts: always CRLF in the working tree.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# NSIS hooks must keep their exact bytes (UTF-8 BOM required by makensis).
+*.nsh -text
+
+# Encoding / line-ending test fixtures: byte-exact, never converted.
+crates/naran-core/tests/fixtures/** -text
+
+# Binary assets.
+*.png binary
+*.ico binary
+*.msix binary
+*.cer binary
