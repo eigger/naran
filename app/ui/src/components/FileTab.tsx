@@ -28,11 +28,11 @@ export function FileTab({ tab, active }: Props) {
   const dark = useStore((s) => s.isDark());
   const fontSize = useStore((s) => s.settings.fontSize);
   const collapseMin = useStore((s) => s.settings.collapseMinLines);
-  const { setDirty, setMode: storeSetMode, toast, askConfirm } = useStore.getState();
+  const { setDirty, setMode: storeSetMode, toast, askConfirm, askDirty } = useStore.getState();
 
   const hostRef = useRef<HTMLDivElement>(null);
   const [ctrl, setCtrl] = useState<CompareController | null>(null);
-  const [phase, setPhase] = useState<"loading" | "ready" | "binary" | "error">("loading");
+  const [phase, setPhaseState] = useState<"loading" | "ready" | "binary" | "error">("loading");
   const [error, setError] = useState("");
   const [snap, setSnap] = useState<CompareSnapshot>(EMPTY);
   const [meta, setMeta] = useState<{ left: FileContent; right: FileContent } | null>(null);
@@ -43,15 +43,28 @@ export function FileTab({ tab, active }: Props) {
   const built = useRef<{ left: string; right: string; hunks: number[] } | null>(null);
   const encodings = useRef<{ leftEncoding?: string; rightEncoding?: string }>({});
   const snapRef = useRef(snap);
-  snapRef.current = snap;
   const metaRef = useRef(meta);
-  metaRef.current = meta;
   const leModRef = useRef(leMod);
-  leModRef.current = leMod;
+  const updateMeta = useCallback((value: typeof meta) => {
+    metaRef.current = value;
+    setMeta(value);
+  }, []);
+  const updateLeMod = useCallback((value: typeof leMod) => {
+    leModRef.current = value;
+    setLeMod(value);
+  }, []);
+  const isDirty = useCallback(() => {
+    const { dirtyLeft, dirtyRight } = snapRef.current;
+    return dirtyLeft || dirtyRight || leModRef.current.left || leModRef.current.right;
+  }, []);
   const phaseRef = useRef(phase);
-  phaseRef.current = phase;
+  const setPhase = useCallback((value: typeof phase) => {
+    phaseRef.current = value;
+    setPhaseState(value);
+  }, []);
   /** True while a rebuild (re-diff) is running; editors are read-only meanwhile. */
   const busy = useRef(false);
+  const saving = useRef(false);
   /** Increments per load so a stale response (older request) is ignored. */
   const loadGen = useRef(0);
   const modeRef = useRef<Mode>(tab.mode);
@@ -68,7 +81,10 @@ export function FileTab({ tab, active }: Props) {
       collapseMinLines: s.collapseMin,
       dark: s.dark,
       phrases: PHRASES[s.lang],
-      onChange: setSnap,
+      onChange: (snapshot) => {
+        snapRef.current = snapshot;
+        setSnap(snapshot);
+      },
     });
     setCtrl(c);
     return () => {
@@ -80,22 +96,22 @@ export function FileTab({ tab, active }: Props) {
 
   // --- Loading ------------------------------------------------------------------------------
   const load = useCallback(async () => {
-    if (!ctrl) return;
+    if (!ctrl || saving.current) return;
     const gen = ++loadGen.current;
     setPhase("loading");
     ctrl.setLocked(true); // nothing typed while the new content is on its way would survive
     try {
       const res = await api.openCompare(tab.left, tab.right, encodings.current);
       if (gen !== loadGen.current) return; // superseded by a newer load, or the tab was closed
-      setLeMod({ left: false, right: false });
+      updateLeMod({ left: false, right: false });
       if (res.left.isBinary || res.right.isBinary) {
         setBinary(res);
-        setMeta({ left: res.left, right: res.right });
+        updateMeta({ left: res.left, right: res.right });
         setPhase("binary");
         return;
       }
       setBinary(null);
-      setMeta({ left: res.left, right: res.right });
+      updateMeta({ left: res.left, right: res.right });
       built.current = { left: res.left.text, right: res.right.text, hunks: res.hunks };
       ctrl.build(modeRef.current, res.left.text, res.right.text, res.hunks, true);
       setPhase("ready");
@@ -106,7 +122,7 @@ export function FileTab({ tab, active }: Props) {
       setError(errorMessage(e));
       setPhase("error");
     }
-  }, [ctrl, tab.left, tab.right]);
+  }, [ctrl, tab.left, tab.right, setPhase, updateMeta, updateLeMod]);
 
   useEffect(() => {
     void load();
@@ -131,48 +147,94 @@ export function FileTab({ tab, active }: Props) {
 
   // --- Actions ------------------------------------------------------------------------------
   const save = useCallback(async (): Promise<boolean> => {
-    const c = ctrl;
-    const m = metaRef.current;
-    if (!c || !m) return true;
-    // Snapshot first: everything below works on these immutable documents, so text typed while
-    // the save is in flight stays dirty instead of being marked as saved.
-    const docs = c.getDocs();
-    const modified = { ...leModRef.current };
-    const sides: Side[] = [];
-    if (snapRef.current.dirtyLeft || modified.left) sides.push("left");
-    if (snapRef.current.dirtyRight || modified.right) sides.push("right");
-    for (const side of sides) {
-      const f = m[side];
-      if (f.hasDecodeErrors && !(await askConfirm(useStore.getState().t("save.lossy")))) return false;
-      try {
-        // A mixed-endings file keeps its original per-line endings unless the user picked one.
-        const runs = f.mixedLineEndings && !modified[side] ? f.lineEndingRuns : undefined;
-        await api.saveFile(tab[side], docs[side].toString(), f.encoding, f.bom, f.lineEnding, runs);
-      } catch (e) {
-        // The file is untouched (atomic write) and the tab stays dirty.
-        toast(`${useStore.getState().t("save.failedKept")}: ${errorMessage(e)}`, "error");
-        return false;
+    if (saving.current || busy.current || phaseRef.current !== "ready" || useStore.getState().dialog) return false;
+    saving.current = true;
+    try {
+      const c = ctrl;
+      const m = metaRef.current;
+      if (!c || !m) return true;
+      // Snapshot first: everything below works on these immutable documents, so text typed while
+      // the save is in flight stays dirty instead of being marked as saved.
+      const docs = c.getDocs();
+      const modified = { ...leModRef.current };
+      const sides: Side[] = [];
+      if (snapRef.current.dirtyLeft || modified.left) sides.push("left");
+      if (snapRef.current.dirtyRight || modified.right) sides.push("right");
+      for (const side of sides) {
+        const f = m[side];
+        if (f.hasDecodeErrors && !(await askConfirm(useStore.getState().t("save.lossy")))) return false;
+        try {
+          // A mixed-endings file keeps its original per-line endings unless the user picked one.
+          const runs = f.mixedLineEndings && !modified[side] ? f.lineEndingRuns : undefined;
+          let expected = f.fingerprint;
+          for (;;) {
+            const result = await api.saveFile(tab[side], docs[side].toString(), f.encoding, f.bom, f.lineEnding, runs, expected);
+            if (result.status === "saved") {
+              const updated = metaRef.current && { ...metaRef.current, [side]: { ...metaRef.current[side], fingerprint: result.fingerprint } };
+              if (updated) updateMeta(updated);
+              break;
+            }
+            const tr = useStore.getState().t;
+            const choice = await askDirty({
+              title: tr("save.conflictTitle"), body: tr("save.conflict", { path: tab[side] }),
+              discardLabel: tr("save.reloadSide"), saveLabel: tr("save.overwrite"), safeDefault: true,
+            });
+            if (choice === "cancel") return false;
+            if (choice === "discard") {
+              if (busy.current) return false;
+              busy.current = true;
+              c.setLocked(true);
+              try {
+                const fresh = await api.openFile(tab[side], encodings.current[side === "left" ? "leftEncoding" : "rightEncoding"]);
+                if (fresh.isBinary) throw new Error(useStore.getState().t("file.binaryTitle"));
+                const current = c.getDocs();
+                const texts = { left: current.left.toString(), right: current.right.toString(), [side]: fresh.text };
+                const hunks = await api.diffText(texts.left, texts.right);
+                const now = c.getDocs();
+                if (!now.left.eq(current.left) || !now.right.eq(current.right)) return false;
+                built.current = { ...texts, hunks };
+                c.build(modeRef.current, texts.left, texts.right, hunks, false);
+                c.markSaved(side, c.getDocs()[side]);
+                const updated = metaRef.current && { ...metaRef.current, [side]: fresh };
+                if (updated) updateMeta(updated);
+                updateLeMod({ ...leModRef.current, [side]: false });
+              } catch (e) {
+                toast(`${useStore.getState().t("file.loadFailed")}: ${errorMessage(e)}`, "error");
+              } finally {
+                busy.current = false;
+                c.setLocked(false);
+              }
+              return false;
+            }
+            expected = result.fingerprint;
+          }
+        } catch (e) {
+          // Keep the local editor snapshot even if the disk changed during the save.
+          toast(`${useStore.getState().t("save.failedKept")}: ${errorMessage(e)}`, "error");
+          return false;
+        }
+        c.markSaved(side, docs[side]);
+        const cur = metaRef.current?.[side];
+        if (modified[side] && cur && cur.lineEnding === f.lineEnding && metaRef.current) {
+          // Saved with a single explicit ending: the file is no longer mixed.
+          updateLeMod({ ...leModRef.current, [side]: false });
+          updateMeta({ ...metaRef.current, [side]: { ...cur, mixedLineEndings: false, lineEndingRuns: undefined } });
+        }
       }
-      c.markSaved(side, docs[side]);
-      const cur = metaRef.current?.[side];
-      if (modified[side] && cur && cur.lineEnding === f.lineEnding) {
-        // Saved with a single explicit ending: the file is no longer mixed.
-        setLeMod((x) => ({ ...x, [side]: false }));
-        setMeta((mm) => mm && { ...mm, [side]: { ...mm[side], mixedLineEndings: false, lineEndingRuns: undefined } });
-      }
-    }
-    if (sides.length) toast(useStore.getState().t("save.done"));
-    return true;
-  }, [ctrl, tab, askConfirm, toast]);
+      const allSaved = !isDirty();
+      if (sides.length && allSaved) toast(useStore.getState().t("save.done"));
+      return allSaved;
+    } finally { saving.current = false; }
+  }, [ctrl, tab, askConfirm, askDirty, toast, isDirty, updateMeta, updateLeMod]);
 
   const saveRef = useRef(save);
   saveRef.current = save;
   useEffect(() => {
-    fileTabHandles.set(tab.id, { save: () => saveRef.current() });
+    fileTabHandles.set(tab.id, { save: () => saveRef.current(), isSaving: () => saving.current, isDirty });
     return () => {
       fileTabHandles.delete(tab.id);
     };
-  }, [tab.id]);
+  }, [tab.id, isDirty]);
 
   /**
    * Re-diffs the current (edited) texts through Rust and rebuilds the views. The editors are
@@ -181,7 +243,7 @@ export function FileTab({ tab, active }: Props) {
    */
   const rebuild = useCallback(
     async (mode: Mode): Promise<boolean> => {
-      if (!ctrl || busy.current) return false;
+      if (!ctrl || busy.current || saving.current) return false;
       busy.current = true;
       ctrl.setLocked(true);
       try {
@@ -212,7 +274,7 @@ export function FileTab({ tab, active }: Props) {
   );
 
   const setMode = async (mode: Mode) => {
-    if (mode === ctrl?.currentMode || phase !== "ready" || busy.current) return;
+    if (mode === ctrl?.currentMode || phase !== "ready" || busy.current || saving.current) return;
     // Rebuilding the views drops the undo history; ask rather than lose it silently.
     if (ctrl?.hasHistory() && !(await askConfirm(t("mode.historyLost")))) return;
     if (await rebuild(mode)) {
@@ -223,7 +285,7 @@ export function FileTab({ tab, active }: Props) {
 
   const recompare = useCallback(async () => {
     const ph = phaseRef.current;
-    if (ph === "loading" || busy.current) return;
+    if (ph === "loading" || busy.current || saving.current) return;
     if (ph === "binary" || ph === "error") return void load();
     const le = leModRef.current;
     const dirty = snapRef.current.dirtyLeft || snapRef.current.dirtyRight || le.left || le.right;
@@ -242,16 +304,19 @@ export function FileTab({ tab, active }: Props) {
   }, [tab.id]);
 
   const changeEncoding = async (side: Side, enc: string) => {
+    if (busy.current || saving.current) return;
     if ((dirtyLeft || dirtyRight) && !(await askConfirm(t("reload.confirm")))) return;
+    if (busy.current || saving.current) return;
     encodings.current = { ...encodings.current, [side === "left" ? "leftEncoding" : "rightEncoding"]: enc };
     await load();
   };
 
   const changeLineEnding = (side: Side, le: LineEnding) => {
+    if (busy.current || useStore.getState().dialog) return;
     const m = metaRef.current;
     if (!m || m[side].lineEnding === le) return;
-    setMeta({ ...m, [side]: { ...m[side], lineEnding: le } });
-    setLeMod((x) => ({ ...x, [side]: true }));
+    updateMeta({ ...m, [side]: { ...m[side], lineEnding: le } });
+    updateLeMod({ ...leModRef.current, [side]: true });
   };
 
   const copy = (dir: CopyDir) => ctrl?.copyCurrent(dir);

@@ -1,0 +1,10 @@
+{
+  "all": "*",
+  "csharp": "*.cs; *.csx; *.sln; *.slnx; *.csproj; *.props; *.targets; *.xaml; *.axaml; *.resx; *.config; *.razor; *.cshtml",
+  "cpp": "*.c; *.cc; *.cpp; *.cxx; *.h; *.hh; *.hpp; *.hxx; *.inl; *.ipp; *.ixx; *.cppm; *.tpp; *.sln; *.slnx; *.vcxproj; *.vcproj; *.filters; *.props; *.targets; *.cmake; *.def; CMakeLists.txt",
+  "java": "*.java; *.kt; *.kts; *.gradle; *.properties; pom.xml",
+  "python": "*.py; *.pyi; *.pyw; pyproject.toml; requirements.txt; Pipfile; Pipfile.lock; poetry.lock; uv.lock; setup.cfg",
+  "web": "*.js; *.jsx; *.mjs; *.cjs; *.ts; *.tsx; *.mts; *.cts; *.html; *.htm; *.css; *.scss; *.sass; *.less; *.vue; *.svelte; *.astro; *.json",
+  "rust": "*.rs; Cargo.toml; Cargo.lock",
+  "mfc": "*.c; *.cc; *.cpp; *.cxx; *.h; *.hh; *.hpp; *.hxx; *.inl; *.ipp; *.ixx; *.cppm; *.tpp; *.sln; *.slnx; *.vcxproj; *.vcproj; *.filters; *.props; *.targets; *.cmake; *.def; CMakeLists.txt; *.rc; *.rc2; *.ico; *.cur; *.bmp; *.manifest; *.dlg; *.rgs"
+}

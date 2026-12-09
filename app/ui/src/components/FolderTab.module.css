@@ -4,6 +4,7 @@
 .filterCount { opacity: 0.75; font-variant-numeric: tabular-nums; }
 .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .fileFilter { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.patterns { width: min(360px, 45vw); }
 .search { width: 200px; }
 .grow { flex: 1; }
 .progress { height: 3px; background: var(--bg-inset); overflow: hidden; }

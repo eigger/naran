@@ -8,6 +8,7 @@ import { FileTab } from "./components/FileTab";
 import { FolderTab } from "./components/FolderTab";
 import { DialogHost, Toasts } from "./components/Dialogs";
 import styles from "./App.module.css";
+import { startUpdateCheck, UpdateOverlay, useUpdateInProgress } from "./components/UpdateSettings";
 
 export function App() {
   const tabs = useStore((s) => s.tabs);
@@ -17,6 +18,7 @@ export function App() {
   const systemDark = useStore((s) => s.systemDark);
   const lang = useStore((s) => s.lang());
   const t = useStore((s) => s.t);
+  const updating = useUpdateInProgress();
 
   // Theme: follow the system unless overridden.
   useEffect(() => {
@@ -59,6 +61,7 @@ export function App() {
 
     void (async () => {
       await st.loadSettings();
+      if (useStore.getState().settings.autoCheckUpdates) void startUpdateCheck(false);
       // The listener must be registered BEFORE taking the queued requests: the backend queues
       // requests until `take_initial_requests`, then emits events, so none can fall in between.
       await keep(events.onOpenRequest((r) => {
@@ -82,7 +85,7 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
-      if (e.defaultPrevented || e.isComposing || s.dialog) return;
+      if (e.defaultPrevented || e.isComposing || s.dialog || updating) return;
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
         e.preventDefault();
         s.newTab();
@@ -110,22 +113,25 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [updating]);
 
   return (
-    <div className={styles.app}>
-      <TabBar />
-      <main className={styles.main}>
-        {tabs.map((tab) => (
-          <section key={tab.id} className={styles.pane} hidden={tab.id !== activeId}>
-            {tab.kind === "welcome" && tab.id === activeId && <Welcome tab={tab} />}
-            {tab.kind === "file" && <FileTab tab={tab} active={tab.id === activeId} />}
-            {tab.kind === "folder" && <FolderTab tab={tab} />}
-          </section>
-        ))}
-      </main>
-      <DialogHost />
-      <Toasts />
-    </div>
+    <>
+      <div className={styles.app} inert={updating}>
+        <TabBar />
+        <main className={styles.main}>
+          {tabs.map((tab) => (
+            <section key={tab.id} className={styles.pane} hidden={tab.id !== activeId}>
+              {tab.kind === "welcome" && tab.id === activeId && <Welcome tab={tab} />}
+              {tab.kind === "file" && <FileTab tab={tab} active={tab.id === activeId} />}
+              {tab.kind === "folder" && <FolderTab tab={tab} />}
+            </section>
+          ))}
+        </main>
+        <DialogHost />
+        <Toasts />
+      </div>
+      <UpdateOverlay />
+    </>
   );
 }

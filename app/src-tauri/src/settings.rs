@@ -39,12 +39,15 @@ pub struct Settings {
     pub exclude_names: Vec<String>,
     /// File filter selected for the next folder comparison.
     pub file_filter: FileFilter,
+    /// Last applied custom pattern list; absent in legacy preset-only settings.
+    pub file_patterns: Option<String>,
     /// View mode selected for the next file comparison.
     pub file_view_mode: FileViewMode,
     /// Folder result statuses selected for the next comparison. Empty means all.
     pub folder_statuses: Vec<EntryStatus>,
     /// Folder compare: `true` verifies file contents, `false` trusts size + modification time.
     pub compare_contents: bool,
+    pub auto_check_updates: bool,
 }
 
 impl Default for Settings {
@@ -56,9 +59,11 @@ impl Default for Settings {
             collapse_min_lines: 8,
             exclude_names: vec![".git".into(), "node_modules".into()],
             file_filter: FileFilter::default(),
+            file_patterns: None,
             file_view_mode: FileViewMode::default(),
             folder_statuses: Vec::new(),
             compare_contents: true,
+            auto_check_updates: true,
         }
     }
 }
@@ -128,6 +133,17 @@ impl Settings {
             }
             Err(_) => false,
         });
+        take("filePatterns", &mut |v| match v {
+            Value::Null => {
+                out.file_patterns = None;
+                true
+            }
+            Value::String(patterns) => {
+                out.file_patterns = Some(patterns.clone());
+                true
+            }
+            _ => false,
+        });
         take(
             "fileViewMode",
             &mut |v| match FileViewMode::deserialize(v) {
@@ -151,6 +167,13 @@ impl Settings {
         take("compareContents", &mut |v| match v.as_bool() {
             Some(b) => {
                 out.compare_contents = b;
+                true
+            }
+            None => false,
+        });
+        take("autoCheckUpdates", &mut |v| match v.as_bool() {
+            Some(b) => {
+                out.auto_check_updates = b;
                 true
             }
             None => false,
@@ -299,6 +322,16 @@ mod tests {
     }
 
     #[test]
+    fn update_preference_round_trips_and_defaults_on_invalid_input() {
+        let (s, lossy) = Settings::from_value(&serde_json::json!({"autoCheckUpdates": false}));
+        assert!(!lossy);
+        assert!(!s.auto_check_updates);
+        let (s, lossy) = Settings::from_value(&serde_json::json!({"autoCheckUpdates": "no"}));
+        assert!(lossy);
+        assert!(s.auto_check_updates);
+    }
+
+    #[test]
     fn one_bad_field_keeps_the_others() {
         let (s, lossy) = Settings::from_value(&serde_json::json!({
             "theme": "dark", "fontSize": "huge", "collapseMinLines": 20, "language": "xx",
@@ -332,6 +365,26 @@ mod tests {
             std::fs::read_to_string(dir.path().join("settings.json.bak")).unwrap(),
             "{ not json"
         );
+    }
+
+    #[test]
+    fn legacy_filter_and_custom_patterns_round_trip() {
+        let (legacy, lossy) = Settings::from_value(&serde_json::json!({"fileFilter": "cpp"}));
+        assert!(!lossy);
+        assert_eq!(legacy.file_filter, FileFilter::Cpp);
+        assert_eq!(legacy.file_patterns, None);
+        let (custom, lossy) = Settings::from_value(
+            &serde_json::json!({"fileFilter": "cpp", "filePatterns": "*.cs; CMakeLists.txt"}),
+        );
+        assert!(!lossy);
+        assert_eq!(
+            custom.file_patterns.as_deref(),
+            Some("*.cs; CMakeLists.txt")
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        save_to(&path, &custom).unwrap();
+        assert_eq!(load_from(&path), custom);
     }
 
     #[test]

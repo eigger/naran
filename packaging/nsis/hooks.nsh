@@ -29,6 +29,7 @@ Var NaranGuideCheck  ; checkbox handle
 Var NaranCertCheck   ; uninstall: checkbox handle
 Var NaranCertRemove  ; uninstall: 1 = remove certificate
 Var NaranBuild       ; Windows build number (RtlGetVersion)
+Var NaranRuntimeLock ; Exclusive app runtime lock, held only during an in-app update
 Var NaranUpg         ; uninstall: 1 = this uninstaller runs as the first half of an upgrade
 
 !define NARAN_PS '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\naran-setup.ps1"'
@@ -222,6 +223,29 @@ UninstPage custom un.NaranCertPageCreate un.NaranCertPageLeave
     Abort
   ${EndIf}
 
+  ; The updater starts this installer before its own process exits. Wait for its
+  ; lock to close, but do not let the template stop a newly started comparison.
+  ${If} $UpdateMode = 1
+    CreateDirectory "$APPDATA\Naran"
+    StrCpy $NaranRc 0
+    ${Do}
+      ; GENERIC_READ | GENERIC_WRITE, no sharing, OPEN_ALWAYS.
+      System::Call 'kernel32::CreateFileW(w "$APPDATA\Naran\running.lock", i 0xC0000000, i 0, p 0, i 4, i 0x80, p 0) p .s'
+      Pop $NaranRuntimeLock
+      ${If} $NaranRuntimeLock != -1
+        ${ExitDo}
+      ${EndIf}
+      Sleep 100
+      IntOp $NaranRc $NaranRc + 1
+    ${LoopUntil} $NaranRc >= 30
+    ${If} $NaranRuntimeLock == -1
+      !insertmacro NARAN_TXT $NaranTxt "업데이트를 계속할 수 없습니다. Naran 창을 모두 닫은 뒤 다시 시도하세요." "The update could not continue. Close all Naran windows and try again."
+      MessageBox MB_ICONEXCLAMATION "$NaranTxt" /SD IDOK
+      SetErrorLevel 4
+      Abort
+    ${EndIf}
+  ${EndIf}
+
   ; Explorer runs the shell extension in a COM surrogate (dllhost.exe) that may still have the old
   ; DLL loaded. A loaded DLL cannot be overwritten but it can be renamed. Old copies are removed here.
   Delete "$INSTDIR\NaranShell.dll.*.old"
@@ -275,6 +299,10 @@ UninstPage custom un.NaranCertPageCreate un.NaranCertPageLeave
     !insertmacro NARAN_TXT $NaranTxt "인증서를 등록하지 않아 탐색기 우클릭 메뉴를 등록하지 못했습니다.$\r$\n앱은 그대로 쓸 수 있습니다. 설치 프로그램을 다시 실행하면 다시 시도합니다." "The certificate was not registered, so the Explorer context menu was not set up.$\r$\nThe app itself still works. Run the installer again to retry."
     DetailPrint "$NaranTxt"
     MessageBox MB_ICONINFORMATION "$NaranTxt" /SD IDOK
+  ${EndIf}
+  ${If} $UpdateMode = 1
+    ; The template relaunches Naran after this hook returns.
+    System::Call 'kernel32::CloseHandle(p $NaranRuntimeLock) i'
   ${EndIf}
 !macroend
 

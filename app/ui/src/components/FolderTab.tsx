@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import filterPresets from "../../../../crates/naran-core/src/filter-presets.json";
 import { api } from "../ipc/api";
 import { findDifferenceRow, FOLDER_STATUSES, FolderModel, type FolderRow } from "../folder/model";
 import { registerJob, unregisterJob } from "../folder/registry";
@@ -23,7 +24,15 @@ export function FolderTab({ tab }: Props) {
   const version = useSyncExternalStore(model.subscribe, model.getVersion);
 
   const jobRef = useRef<number | null>(null);
-  const [fileFilter, setFileFilter] = useState(() => useStore.getState().settings.fileFilter);
+  const initialSettings = useStore.getState().settings;
+  const [patterns, setPatterns] = useState(() => initialSettings.filePatterns ?? filterPresets[initialSettings.fileFilter]);
+  const [draftPatterns, setDraftPatterns] = useState(patterns);
+  const selectedPreset = (Object.keys(filterPresets) as FileFilter[]).find((id) => filterPresets[id] === patterns) ?? "custom";
+  const applyPatterns = (value: string, preset?: FileFilter) => {
+    setDraftPatterns(value);
+    setPatterns(value);
+    void useStore.getState().updateSettings({ filePatterns: value, ...(preset ? { fileFilter: preset } : {}) });
+  };
   const [statuses, setStatuses] = useState<ReadonlySet<EntryStatus>>(
     () => new Set(useStore.getState().settings.folderStatuses),
   );
@@ -61,7 +70,7 @@ export function FolderTab({ tab }: Props) {
       const id = await api.compareFolders(tab.left, tab.right, {
         compareContents: contentsRef.current,
         excludeNames: excludeRef.current,
-        fileFilter,
+        filePatterns: patterns,
       });
       if (gen !== genRef.current) {
         // The tab was closed or rescanned while the call was pending: stop the orphan job.
@@ -78,7 +87,7 @@ export function FolderTab({ tab }: Props) {
     } catch (e) {
       if (gen === genRef.current) model.setFailed(errorMessage(e));
     }
-  }, [fileFilter, model, stop, tab.left, tab.right]);
+  }, [patterns, model, stop, tab.left, tab.right]);
 
   const cancel = () => {
     if (jobRef.current !== null) void api.cancelJob(jobRef.current);
@@ -204,16 +213,25 @@ export function FolderTab({ tab }: Props) {
       <div className={styles.toolbar}>
         <label className={styles.fileFilter}>
           {t("folder.fileFilter")}
-          <select className="select" value={fileFilter} onChange={(e) => {
+          <select className="select" value={selectedPreset} onChange={(e) => {
             const filter = e.target.value as FileFilter;
-            setFileFilter(filter);
-            void useStore.getState().updateSettings({ fileFilter: filter });
+            if (filter in filterPresets) applyPatterns(filterPresets[filter], filter);
           }}>
             {Object.entries(FILE_FILTERS).map(([id, label]) => (
               <option key={id} value={id}>{label ?? t("folder.allFiles")}</option>
             ))}
+            {selectedPreset === "custom" && <option value="custom">{t("folder.customFilter")}</option>}
           </select>
         </label>
+        <input className={`input ${styles.patterns}`} aria-label={t("folder.patterns")} title={t("folder.patterns")}
+          value={draftPatterns} onChange={(e) => setDraftPatterns(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              applyPatterns(draftPatterns);
+            }
+          }} />
+        <button className="btn" onClick={() => applyPatterns(draftPatterns)}>{t("folder.applyPatterns")}</button>
         <input ref={searchRef} className={`input ${styles.search}`} aria-label={t("folder.search")} title={`${t("folder.search")} (Ctrl+F)`} placeholder={t("folder.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
         <button className="btn icon" onClick={() => moveDifference(-1)} aria-label={t("toolbar.prev")} title={t("toolbar.prev")}>↑</button>
         <button className="btn icon" onClick={() => moveDifference(1)} aria-label={t("toolbar.next")} title={t("toolbar.next")}>↓</button>

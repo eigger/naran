@@ -4,6 +4,7 @@
 mod cli;
 mod commands;
 mod settings;
+mod updater;
 
 use std::path::PathBuf;
 
@@ -23,6 +24,13 @@ fn launch_folder(req: &cli::OpenRequest) -> std::io::Result<()> {
 }
 
 fn main() {
+    let runtime_lock = updater::lock_running_app();
+    if let Err(error) = &runtime_lock {
+        eprintln!("Could not acquire the Naran runtime lock: {error}");
+        if updater::runtime_lock_conflict(error) {
+            return;
+        }
+    }
     // args_os: an unpaired surrogate in a path must not panic the launcher.
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     let cwd = std::env::current_dir().unwrap_or_default();
@@ -62,6 +70,8 @@ fn main() {
     }
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::UpdateState::new(runtime_lock))
         .manage(commands::AppState::with_initial(initial))
         .invoke_handler(tauri::generate_handler![
             commands::open_file,
@@ -75,6 +85,9 @@ fn main() {
             commands::cancel_job,
             commands::get_settings,
             commands::set_settings,
+            updater::check_update,
+            updater::download_update,
+            updater::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Naran");

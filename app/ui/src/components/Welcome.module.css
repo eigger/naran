@@ -6,4 +6,3 @@
 .label { width: 48px; color: var(--fg-muted); }
 .path { flex: 1; min-width: 0; font-family: var(--font-mono); height: 32px; }
 .actions { display: flex; justify-content: flex-end; margin-top: 20px; }
-.recent { margin: 20px 0 0; font-size: 12px; }

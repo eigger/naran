@@ -26,6 +26,7 @@ function sample(variant: "a" | "b", lines = 400): FileContent {
     isBinary: false,
     hasDecodeErrors: false,
     size: 0,
+    fingerprint: "mock",
   };
 }
 
@@ -41,7 +42,7 @@ function lcsHunks(a: string, b: string): number[] {
 
 let settings: Settings = {
   theme: "system", language: "system", fontSize: 13, collapseMinLines: 8, excludeNames: [".git", "node_modules"],
-  fileFilter: "all", fileViewMode: "split", folderStatuses: [], compareContents: true,
+  fileFilter: "all", filePatterns: null, fileViewMode: "split", folderStatuses: [], compareContents: true, autoCheckUpdates: true,
 };
 let job = 0;
 
@@ -59,7 +60,7 @@ export const mock = {
       }
       case "diff_text": return lcsHunks(args.left as string, args.right as string) as T;
       case "open_file": return sample("a") as T;
-      case "save_file": return undefined as T;
+      case "save_file": return { status: "saved", fingerprint: "mock" } as T;
       case "classify_paths": return { kind: String(args.left).endsWith("\\") ? "folder" : "file", left: args.left, right: args.right } as T;
       case "take_initial_requests": return [] as T;
       case "get_settings": return settings as T;

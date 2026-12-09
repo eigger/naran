@@ -25,13 +25,30 @@ export type Dialog =
       discardLabel: string;
       /** Label of the primary "save" button; null hides it. */
       saveLabel: string | null;
+      safeDefault?: boolean;
       resolve: (c: DirtyChoice) => void;
     }
-  | { kind: "confirm"; body: string; resolve: (ok: boolean) => void }
+  | { kind: "confirm"; body: string; safeDefault?: boolean; okLabel?: string; resolve: (ok: boolean) => void }
   | { kind: "settings" };
 
 /** Per-tab imperative hooks registered by the file compare view (save from outside the view). */
-export const fileTabHandles = new Map<string, { save: () => Promise<boolean> }>();
+export const fileTabHandles = new Map<string, {
+  save(): Promise<boolean>;
+  isDirty(): boolean;
+  isSaving(): boolean;
+}>();
+
+export function isDirtyFileTab(tab: Tab): boolean {
+  return tab.kind === "file" && (fileTabHandles.get(tab.id)?.isDirty() ?? tab.dirty);
+}
+
+export function anySaving(): boolean {
+  if (savingAll) return true;
+  for (const handle of fileTabHandles.values()) {
+    if (handle.isSaving()) return true;
+  }
+  return false;
+}
 
 /** Per-tab "compare again" (F5 / Ctrl+R), registered by file and folder tabs. */
 export const recompareHandles = new Map<string, () => void>();
@@ -43,9 +60,11 @@ export const DEFAULT_SETTINGS: Settings = {
   collapseMinLines: 8,
   excludeNames: [".git", "node_modules"],
   fileFilter: "all",
+  filePatterns: null,
   fileViewMode: "split",
   folderStatuses: [],
   compareContents: true,
+  autoCheckUpdates: true,
 };
 
 interface State {
@@ -79,8 +98,8 @@ interface State {
 
   toast(text: string, kind?: Toast["kind"]): void;
   dismissToast(id: number): void;
-  askDirty(opts: { body: string; discardLabel: string; saveLabel: string | null }): Promise<DirtyChoice>;
-  askConfirm(body: string): Promise<boolean>;
+  askDirty(opts: { body: string; discardLabel: string; saveLabel: string | null; title?: string; safeDefault?: boolean }): Promise<DirtyChoice>;
+  askConfirm(body: string, options?: { safeDefault?: boolean; okLabel?: string }): Promise<boolean>;
   openSettings(): void;
   closeDialog(): void;
 }
@@ -89,6 +108,15 @@ let seq = 0;
 const nextId = () => `t${++seq}`;
 let toastSeq = 0;
 let pendingSettingsSave = Promise.resolve();
+let savingAll = false;
+
+export async function flushSettingsWrites(): Promise<void> {
+  let pending: Promise<void>;
+  do {
+    pending = pendingSettingsSave;
+    await pending;
+  } while (pending !== pendingSettingsSave);
+}
 
 export function tabTitle(tab: Tab, t: (k: Key) => string): string {
   if (tab.kind === "welcome") return t("tab.welcome");
@@ -155,9 +183,10 @@ export const useStore = create<State>((set, get) => ({
   },
 
   async closeTab(id) {
+    if (get().dialog || savingAll || fileTabHandles.get(id)?.isSaving()) return false;
     const tab = get().tabs.find((t) => t.id === id);
     if (!tab) return true;
-    if (tab.kind === "file" && tab.dirty) {
+    if (isDirtyFileTab(tab)) {
       const choice = await get().askDirty({
         body: get().t("dirty.tabBody", { name: tabTitle(tab, get().t) }),
         discardLabel: get().t("dirty.discard"),
@@ -166,7 +195,7 @@ export const useStore = create<State>((set, get) => ({
       if (choice === "cancel") return false;
       if (choice === "save") {
         const ok = await fileTabHandles.get(id)?.save();
-        if (!ok) return false;
+        if (!ok || isDirtyFileTab(tab)) return false;
       }
     }
     fileTabHandles.delete(id);
@@ -183,27 +212,34 @@ export const useStore = create<State>((set, get) => ({
   },
 
   async tryCloseAll() {
-    const dirty = get().tabs.filter((t) => t.kind === "file" && t.dirty);
+    if (get().dialog || anySaving()) return false;
+    await pendingSettingsSave;
+    if (get().dialog || anySaving()) return false;
+    const dirty = get().tabs.filter(isDirtyFileTab);
     if (dirty.length > 0) {
       const choice = await get().askDirty({
         body: get().t("dirty.windowBody", { n: dirty.length }),
         discardLabel: get().t("dirty.discardClose"),
         saveLabel: get().t("dirty.saveAll"),
       });
-      if (choice === "cancel" || (choice === "save" && !(await get().saveAll()))) return false;
+      if (choice === "cancel") return false;
+      if (choice === "save") return (await get().saveAll()) && !get().tabs.some(isDirtyFileTab);
     }
-    await pendingSettingsSave;
     return true;
   },
 
   async saveAll() {
-    // Sequential: a failed save keeps its tab dirty and stops the batch with an error toast.
-    for (const tab of get().tabs) {
-      if (tab.kind !== "file" || !tab.dirty) continue;
-      const handle = fileTabHandles.get(tab.id);
-      if (handle && !(await handle.save())) return false;
+    if (get().dialog || anySaving()) return false;
+    savingAll = true;
+    try {
+      for (const tab of get().tabs) {
+        if (!isDirtyFileTab(tab)) continue;
+        if (!(await fileTabHandles.get(tab.id)?.save())) return false;
+      }
+      return !get().tabs.some(isDirtyFileTab);
+    } finally {
+      savingAll = false;
     }
-    return true;
   },
 
   openFileCompare(left, right, replaceId) {
@@ -257,37 +293,50 @@ export const useStore = create<State>((set, get) => ({
   },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })),
 
-  askDirty: (o) =>
-    new Promise((resolve) =>
+  askDirty: (o) => {
+    if (get().dialog) return Promise.resolve("cancel");
+    return new Promise((resolve) =>
       set({
         dialog: {
           kind: "dirty",
-          title: get().t("dirty.title"),
+          title: o.title ?? get().t("dirty.title"),
           body: o.body,
           discardLabel: o.discardLabel,
           saveLabel: o.saveLabel,
+          safeDefault: o.safeDefault,
           resolve: (c) => {
             set({ dialog: null });
             resolve(c);
           },
         },
       }),
-    ),
-  askConfirm: (body) =>
-    new Promise((resolve) =>
+    );
+  },
+  askConfirm: (body, options) => {
+    if (get().dialog) return Promise.resolve(false);
+    return new Promise((resolve) =>
       set({
         dialog: {
           kind: "confirm",
           body,
+          ...options,
           resolve: (ok) => {
             set({ dialog: null });
             resolve(ok);
           },
         },
       }),
-    ),
-  openSettings: () => set({ dialog: { kind: "settings" } }),
-  closeDialog: () => set({ dialog: null }),
+    );
+  },
+  openSettings: () => {
+    if (!get().dialog) set({ dialog: { kind: "settings" } });
+  },
+  closeDialog: () => {
+    const dialog = get().dialog;
+    if (dialog?.kind === "dirty") dialog.resolve("cancel");
+    else if (dialog?.kind === "confirm") dialog.resolve(false);
+    else if (dialog) set({ dialog: null });
+  },
 }));
 
 function placeTab(s: State, tab: Tab, replaceId?: string): Partial<State> {
