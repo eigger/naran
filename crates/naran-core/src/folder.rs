@@ -378,7 +378,7 @@ fn scan_side(
             if is_dir {
                 stack.push((abs, rel, Some(out.len() - 1)));
             }
-            if out.len() % 1000 == 0 {
+            if out.len().is_multiple_of(1000) {
                 progress(out.len() as u64);
             }
         }

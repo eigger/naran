@@ -217,7 +217,10 @@ mod tests {
             let file = OpenOptions::new().read(true).open(&path).unwrap();
             file.try_lock().map(|()| file)
         };
-        assert!(matches!(exclusive(), Err(std::fs::TryLockError::WouldBlock)));
+        assert!(matches!(
+            exclusive(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
         drop(first);
         assert!(exclusive().is_err());
         drop(second);
