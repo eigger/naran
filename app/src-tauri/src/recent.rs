@@ -5,8 +5,9 @@
 //! all invalid, is copied to `recent.json.bak` (once per distinct content) and treated as empty.
 //! Any other read error (sharing violation, permission) is reported and the file is not touched.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{mpsc, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use naran_core::Error;
@@ -37,27 +38,32 @@ pub struct RecentEntry {
     pub opened_ms: u64,
 }
 
-fn is_separator(c: char) -> bool {
-    c == '\\' || c == '/'
-}
-
-fn is_root(s: &str) -> bool {
+fn is_windows_root(s: &str) -> bool {
     s == "/" || s == "\\" || (s.len() == 3 && s.as_bytes()[1] == b':')
 }
 
-/// Strips a `\\?\` prefix and trailing separators (except for roots such as `C:\` and `/`).
+/// Drops trailing separators so `dir` and `dir/` are one entry. Never trims whitespace: spaces
+/// are legal in names. Windows additionally treats `\` as a separator, keeps drive roots such as
+/// `C:\` and strips a `\\?\` prefix. On macOS and Linux only a trailing `/` is removed (a
+/// backslash is an ordinary name character there).
 fn normalize_path(p: &str) -> String {
-    let mut s = p.trim().to_string();
-    let stripped = if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
-        Some(format!(r"\\{rest}"))
+    let mut s = p.to_string();
+    if cfg!(windows) {
+        let stripped = if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            Some(format!(r"\\{rest}"))
+        } else {
+            s.strip_prefix(r"\\?\").map(str::to_string)
+        };
+        if let Some(stripped) = stripped {
+            s = stripped;
+        }
+        while s.len() > 1 && s.ends_with(['\\', '/']) && !is_windows_root(&s) {
+            s.pop();
+        }
     } else {
-        s.strip_prefix(r"\\?\").map(str::to_string)
-    };
-    if let Some(stripped) = stripped {
-        s = stripped;
-    }
-    while s.len() > 1 && s.ends_with(is_separator) && !is_root(&s) {
-        s.pop();
+        while s.len() > 1 && s.ends_with('/') {
+            s.pop();
+        }
     }
     s
 }
@@ -177,38 +183,77 @@ fn modify(path: &Path, f: impl FnOnce(Vec<RecentEntry>) -> Vec<RecentEntry>) -> 
     // Folder comparisons run in separate processes, so serialize through a lock file. History is
     // best effort: if the lock cannot be taken within the bounded wait, still write (the atomic
     // replace keeps the file valid) rather than fail or block opening a comparison.
-    let _lock = lock_beside(path, "recent.lock").ok();
+    let _lock = match lock_beside(path, "recent.lock") {
+        Ok(lock) => Some(lock),
+        Err(e) => {
+            eprintln!("recent.json: writing without the lock: {e}");
+            None
+        }
+    };
     let list = f(read_list(path)?);
     save_to(path, &list)
 }
 
 /// The stored list, newest first. Existence of the paths is checked separately (`existing`).
-pub fn list() -> Vec<RecentEntry> {
-    read_list(&recent_path()).unwrap_or_default()
+/// A transient read error is returned so the UI keeps showing the previous list.
+pub fn list() -> Result<Vec<RecentEntry>, Error> {
+    read_list(&recent_path())
 }
 
-/// For each path, whether it exists. Checks run in parallel; paths that do not answer within
-/// `EXISTS_TIMEOUT` (disconnected network drive) are reported as existing so they stay usable.
+/// Paths whose existence check is still running (a hung network path keeps its thread).
+static IN_FLIGHT: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+fn in_flight<R>(f: impl FnOnce(&mut HashSet<String>) -> R) -> R {
+    let mut set = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+    f(&mut set)
+}
+
+/// For each path, whether it exists. Checks run in parallel, once per distinct path. Paths that
+/// do not answer within `EXISTS_TIMEOUT` (disconnected network drive), or whose earlier check is
+/// still hanging, are reported as existing so they stay usable and no more threads pile up.
 pub fn existing(paths: Vec<String>) -> Vec<bool> {
-    let (tx, rx) = mpsc::channel();
-    let count = paths.len();
-    for (i, p) in paths.into_iter().enumerate() {
+    let (tx, rx) = mpsc::channel::<(String, bool)>();
+    let mut pending = 0usize;
+    let mut started: HashSet<&str> = HashSet::new();
+    for p in &paths {
+        if !started.insert(p.as_str()) {
+            continue;
+        }
+        if !in_flight(|set| set.insert(p.clone())) {
+            continue;
+        }
         let tx = tx.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send((i, Path::new(&p).exists()));
-        });
+        let owned = p.clone();
+        let spawned = std::thread::Builder::new()
+            .name("recent-exists".into())
+            .spawn(move || {
+                let exists = Path::new(&owned).exists();
+                in_flight(|set| set.remove(&owned));
+                let _ = tx.send((owned, exists));
+            });
+        match spawned {
+            Ok(_) => pending += 1,
+            Err(_) => {
+                in_flight(|set| set.remove(p));
+            }
+        }
     }
     drop(tx);
-    let mut out = vec![true; count];
+    let mut answers: HashMap<String, bool> = HashMap::new();
     let deadline = Instant::now() + EXISTS_TIMEOUT;
-    for _ in 0..count {
+    for _ in 0..pending {
         let left = deadline.saturating_duration_since(Instant::now());
         match rx.recv_timeout(left) {
-            Ok((i, exists)) => out[i] = exists,
+            Ok((path, exists)) => {
+                answers.insert(path, exists);
+            }
             Err(_) => break,
         }
     }
-    out
+    paths
+        .iter()
+        .map(|p| answers.get(p).copied().unwrap_or(true))
+        .collect()
 }
 
 pub fn record(kind: RecentKind, left: String, right: String) -> Result<(), Error> {
@@ -222,10 +267,10 @@ fn record_at(
     right: String,
     opened_ms: u64,
 ) -> Result<(), Error> {
-    let (left, right) = (normalize_path(&left), normalize_path(&right));
-    if left.is_empty() || right.is_empty() {
+    if left.trim().is_empty() || right.trim().is_empty() {
         return Ok(());
     }
+    let (left, right) = (normalize_path(&left), normalize_path(&right));
     let entry = RecentEntry {
         kind,
         left,
@@ -302,13 +347,21 @@ mod tests {
 
     #[test]
     fn normalize_strips_trailing_separators_but_keeps_roots() {
-        assert_eq!(normalize_path(r"C:\a b\"), r"C:\a b");
         assert_eq!(normalize_path("/home/u/dir//"), "/home/u/dir");
-        assert_eq!(normalize_path(r"C:\"), r"C:\");
         assert_eq!(normalize_path("/"), "/");
-        assert_eq!(normalize_path(r"\\?\C:\a\b\"), r"C:\a\b");
-        assert_eq!(normalize_path(r"\\?\UNC\srv\share\x"), r"\\srv\share\x");
-        assert_eq!(normalize_path("  /x/y  "), "/x/y");
+        if cfg!(windows) {
+            assert_eq!(normalize_path(r"C:\a b\"), r"C:\a b");
+            assert_eq!(normalize_path(r"C:\"), r"C:\");
+            assert_eq!(normalize_path(r"\\?\C:\a\b\"), r"C:\a\b");
+            assert_eq!(normalize_path(r"\\?\UNC\srv\share\x"), r"\\srv\share\x");
+        } else {
+            // Backslashes and edge whitespace are ordinary name characters on Unix.
+            assert_eq!(normalize_path(r"/x/a\"), r"/x/a\");
+            assert_eq!(normalize_path("/Users/me/notes "), "/Users/me/notes ");
+            assert_eq!(normalize_path(" /x/y/"), " /x/y");
+        }
+        // Whitespace is never trimmed from stored paths.
+        assert_eq!(normalize_path("  /x/y  "), "  /x/y  ");
     }
 
     #[test]
@@ -450,6 +503,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let here = dir.path().to_string_lossy().into_owned();
         let gone = dir.path().join("nope").to_string_lossy().into_owned();
-        assert_eq!(existing(vec![here, gone]), [true, false]);
+        // Duplicates are answered consistently from a single check.
+        assert_eq!(existing(vec![here.clone(), gone, here]), [true, false, true]);
     }
 }

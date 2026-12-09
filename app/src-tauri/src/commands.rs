@@ -315,7 +315,7 @@ pub async fn set_settings(
 
 #[tauri::command]
 pub async fn get_recent() -> Result<Vec<RecentEntry>, Error> {
-    blocking(|| Ok(recent::list())).await
+    blocking(recent::list).await
 }
 
 /// Which of the given paths exist (a separate call so a slow drive never delays the list).

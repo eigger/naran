@@ -18,6 +18,10 @@ export function Welcome({ tab }: Props) {
   // Guards against stale responses: bumped by every load and every local change.
   const recentSeq = useRef(0);
   const lastLoad = useRef(0);
+  // Only loads bump this: the existence results of a superseded load are dropped.
+  const loadSeq = useRef(0);
+  // Last known existence per entry, so a reload does not flash every entry as present.
+  const missingByKey = useRef(new Map<string, boolean>());
   // Pending remove/clear writes, so a reload never reads the file before they land.
   const recentWrites = useRef<Promise<unknown>>(Promise.resolve());
   const [left, setLeft] = useState(tab.left);
@@ -61,17 +65,23 @@ export function Welcome({ tab }: Props) {
     let alive = true;
     const load = async () => {
       const seq = ++recentSeq.current;
+      const gen = ++loadSeq.current;
+      const keyOf = (e: RecentEntry) => `${e.kind}|${e.left}|${e.right}`;
       lastLoad.current = Date.now();
       try {
         await recentWrites.current;
         const entries: RecentEntry[] = await api.getRecent();
         if (!alive || seq !== recentSeq.current) return;
-        setRecent(entries.map((e) => ({ ...e, missing: false })));
+        setRecent(entries.map((e) => ({ ...e, missing: missingByKey.current.get(keyOf(e)) ?? false })));
         // Existence is checked after the list is visible: a slow drive must not delay it.
         const paths = entries.flatMap((e) => [e.left, e.right]);
         const exists = await api.pathsExist(paths);
-        if (!alive || seq !== recentSeq.current) return;
-        setRecent(entries.map((e, i) => ({ ...e, missing: !(exists[2 * i] && exists[2 * i + 1]) })));
+        if (!alive || gen !== loadSeq.current) return;
+        // Merge by key: entries removed meanwhile simply do not match any more.
+        const next = new Map<string, boolean>();
+        entries.forEach((e, i) => next.set(keyOf(e), !(exists[2 * i] && exists[2 * i + 1])));
+        missingByKey.current = next;
+        setRecent((list) => list.map((item) => ({ ...item, missing: next.get(keyOf(item)) ?? item.missing })));
       } catch {
         /* history is best effort */
       }
