@@ -20,8 +20,10 @@ const STATE_FILE: &str = "finder-left.json";
 const FINDER_FLAG: &str = "--finder";
 const NAME_KO: &str = "Naran으로 비교";
 const NAME_EN: &str = "Compare with Naran";
-const LEFT_SELECTED_KO: &str = "왼쪽으로 선택했습니다: {name}. 다른 항목에서 다시 실행하면 비교합니다.";
-const LEFT_SELECTED_EN: &str = "Selected as left: {name}. Run the action again on another item to compare.";
+const LEFT_SELECTED_KO: &str =
+    "왼쪽으로 선택했습니다: {name}. 다른 항목에서 다시 실행하면 비교합니다.";
+const LEFT_SELECTED_EN: &str =
+    "Selected as left: {name}. Run the action again on another item to compare.";
 const INVALID_KO: &str = "파일 2개 또는 폴더 2개를 선택하세요. 종류가 다르면 비교할 수 없습니다.";
 const INVALID_EN: &str = "Select two files or two folders. Different kinds cannot be compared.";
 const INFO_PLIST: &str = include_str!("../resources/finder/Info.plist.tmpl");
@@ -366,10 +368,7 @@ fn notify(message: &str) {
 #[cfg(target_os = "macos")]
 fn run_macos(raw: &[OsString]) {
     let lang = pick_lang(&crate::settings::load().language, &system_language());
-    let paths: Option<Vec<String>> = raw
-        .iter()
-        .map(|a| a.to_str().map(str::to_owned))
-        .collect();
+    let paths: Option<Vec<String>> = raw.iter().map(|a| a.to_str().map(str::to_owned)).collect();
     let Some(paths) = paths else {
         notify(lang.invalid());
         return;
@@ -544,14 +543,23 @@ mod tests {
     #[test]
     fn expired_missing_or_different_kind_pending_is_replaced() {
         let expired = pending("/a.txt", MAX_AGE_SECS + 1);
-        assert_eq!(go(&["/b.txt"], Some(&expired)), Action::StoreLeft(s("/b.txt")));
+        assert_eq!(
+            go(&["/b.txt"], Some(&expired)),
+            Action::StoreLeft(s("/b.txt"))
+        );
         assert_eq!(
             go(&["/b.txt"], Some(&pending("/gone.txt", 5))),
             Action::StoreLeft(s("/b.txt"))
         );
-        assert_eq!(go(&["/b/"], Some(&pending("/a.txt", 5))), Action::StoreLeft(s("/b/")));
+        assert_eq!(
+            go(&["/b/"], Some(&pending("/a.txt", 5))),
+            Action::StoreLeft(s("/b/"))
+        );
         // Same path but expired: stored again with a fresh timestamp.
-        assert_eq!(go(&["/a.txt"], Some(&expired)), Action::StoreLeft(s("/a.txt")));
+        assert_eq!(
+            go(&["/a.txt"], Some(&expired)),
+            Action::StoreLeft(s("/a.txt"))
+        );
     }
 
     #[test]
@@ -574,7 +582,10 @@ mod tests {
         let file = dir.path().join("f.txt");
         std::fs::write(&file, "x").unwrap();
         assert_eq!(kind_of_path(file.to_str().unwrap()), Some(Kind::File));
-        assert_eq!(kind_of_path(dir.path().to_str().unwrap()), Some(Kind::Folder));
+        assert_eq!(
+            kind_of_path(dir.path().to_str().unwrap()),
+            Some(Kind::Folder)
+        );
         let missing = dir.path().join("nope");
         assert_eq!(kind_of_path(missing.to_str().unwrap()), None);
     }
@@ -612,10 +623,19 @@ mod tests {
     #[test]
     fn bundle_detection_requires_the_app_layout() {
         let exe = Path::new("/Applications/Naran.app/Contents/MacOS/naran");
-        assert_eq!(app_bundle_of(exe), Some(Path::new("/Applications/Naran.app")));
+        assert_eq!(
+            app_bundle_of(exe),
+            Some(Path::new("/Applications/Naran.app"))
+        );
         assert_eq!(app_bundle_of(Path::new("/repo/target/debug/naran")), None);
-        assert_eq!(app_bundle_of(Path::new("/x/Naran.app/Contents/naran")), None);
-        assert_eq!(app_bundle_of(Path::new("/x/Dir/Contents/MacOS/naran")), None);
+        assert_eq!(
+            app_bundle_of(Path::new("/x/Naran.app/Contents/naran")),
+            None
+        );
+        assert_eq!(
+            app_bundle_of(Path::new("/x/Dir/Contents/MacOS/naran")),
+            None
+        );
         assert_eq!(app_bundle_of(Path::new("naran")), None);
     }
 
