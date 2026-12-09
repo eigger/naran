@@ -45,8 +45,9 @@ export function TabBar() {
         +
       </button>
       <div className={styles.spacer} />
-      <button className="btn icon" onClick={openSettings} title={t("toolbar.settings")} aria-label={t("toolbar.settings")}>
-        ⚙
+      <button className="btn" onClick={openSettings}>
+        <span aria-hidden="true">⚙</span>
+        {t("toolbar.settings")}
       </button>
     </div>
   );

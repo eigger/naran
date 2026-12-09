@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findDifferenceRow, FolderModel } from "./model";
+import { findDifferenceRow, FOLDER_DIFFERENCES, FolderModel } from "./model";
 import type { EntryStatus, FolderEntry } from "../ipc/types";
 
 const side = { kind: "file" as const, size: 1, modifiedMs: 0 };
@@ -35,6 +35,39 @@ describe("FolderModel", () => {
     const options = { ...none, statuses: new Set<EntryStatus>(["different", "rightOnly"]) };
     expect(m.flatten(options).map((r) => r.node.path)).toEqual(["b", "b/a.txt", "c", "c/new.txt"]);
     expect(m.flatten({ ...options, query: "new" }).map((r) => r.node.path)).toEqual(["c", "c/new.txt"]);
+  });
+
+  it("hides unrelated aggregate folders under status filters and keeps direct directory differences", () => {
+    const m = sample();
+    m.applyEntries([
+      { ...dir("empty"), status: "leftOnly", right: null },
+      dir("nested"),
+      dir("nested/sub"),
+      file("nested/sub/left.txt", "leftOnly"),
+      dir("unchecked"),
+      file("unchecked/file.txt", "pending"),
+    ]);
+    m.applyUpdates(["b", "nested", "nested/sub"].map((path) => ({ path, status: "different", error: null })));
+    expect(m.flatten({ ...none, statuses: new Set<EntryStatus>(["different"]) }).map((r) => r.node.path))
+      .toEqual(["b", "b/a.txt"]);
+    expect(m.flatten({ ...none, statuses: FOLDER_DIFFERENCES }).map((r) => r.node.path))
+      .toEqual(["b", "b/a.txt", "empty", "nested", "nested/sub", "nested/sub/left.txt"]);
+  });
+
+  it("lists files by relative path with active filters and ignores collapsed directories", () => {
+    const m = sample();
+    m.applyEntries([
+      dir("empty"),
+      { ...file("b/mismatch", "typeMismatch"), left: dirSide },
+      { ...file("c/mismatch", "typeMismatch"), right: dirSide },
+    ]);
+    const options = { ...none, statuses: FOLDER_DIFFERENCES, collapsed: new Set(["b", "c"]) };
+    m.flatten(options);
+    const rows = m.flatten({ ...options, filesOnly: true });
+    expect(rows.map((r) => r.node.path)).toEqual(["b/a.txt", "b/mismatch", "c/mismatch"]);
+    expect(rows.every((r) => !r.isDir)).toBe(true);
+    expect(m.flatten({ ...options, filesOnly: true, query: "c/" }).map((r) => r.node.path))
+      .toEqual(["c/mismatch"]);
   });
 
   it("navigates visible differences in both directions and wraps", () => {

@@ -45,6 +45,8 @@ pub struct Settings {
     pub file_view_mode: FileViewMode,
     /// Folder result statuses selected for the next comparison. Empty means all.
     pub folder_statuses: Vec<EntryStatus>,
+    /// Show folder comparison results as a flat list of files.
+    pub folder_files_only: bool,
     /// Folder compare: `true` verifies file contents, `false` trusts size + modification time.
     pub compare_contents: bool,
     pub auto_check_updates: bool,
@@ -62,6 +64,7 @@ impl Default for Settings {
             file_patterns: None,
             file_view_mode: FileViewMode::default(),
             folder_statuses: Vec::new(),
+            folder_files_only: false,
             compare_contents: true,
             auto_check_updates: true,
         }
@@ -178,6 +181,32 @@ impl Settings {
             }
             None => false,
         });
+        take("folderFilesOnly", &mut |v| match v.as_bool() {
+            Some(b) => {
+                out.folder_files_only = b;
+                true
+            }
+            None => false,
+        });
+
+        // Older versions saved the Differences only preset with Pending included.
+        let legacy_differences = [
+            EntryStatus::Different,
+            EntryStatus::LeftOnly,
+            EntryStatus::RightOnly,
+            EntryStatus::TypeMismatch,
+            EntryStatus::Error,
+            EntryStatus::Pending,
+        ];
+        if !obj.contains_key("folderFilesOnly")
+            && out.folder_statuses.len() == legacy_differences.len()
+            && legacy_differences
+                .iter()
+                .all(|status| out.folder_statuses.contains(status))
+        {
+            out.folder_statuses
+                .retain(|status| *status != EntryStatus::Pending);
+        }
         (out, lossy)
     }
 
@@ -318,7 +347,25 @@ mod tests {
         assert_eq!(s.collapse_min_lines, 8);
         assert_eq!(s.file_filter, FileFilter::All);
         assert_eq!(s.file_view_mode, FileViewMode::Split);
+        assert!(!s.folder_files_only);
         assert!(!lossy);
+    }
+
+    #[test]
+    fn legacy_differences_filter_excludes_pending() {
+        let mut saved = serde_json::json!({
+            "folderStatuses": ["different", "leftOnly", "rightOnly", "typeMismatch", "error", "pending"]
+        });
+        let (legacy, lossy) = Settings::from_value(&saved);
+        assert!(!lossy);
+        assert_eq!(legacy.folder_statuses.len(), 5);
+        assert!(!legacy.folder_statuses.contains(&EntryStatus::Pending));
+
+        saved["folderFilesOnly"] = Value::Bool(true);
+        let (current, lossy) = Settings::from_value(&saved);
+        assert!(!lossy);
+        assert!(current.folder_files_only);
+        assert!(current.folder_statuses.contains(&EntryStatus::Pending));
     }
 
     #[test]
@@ -397,6 +444,7 @@ mod tests {
             file_filter: FileFilter::Mfc,
             file_view_mode: FileViewMode::Unified,
             folder_statuses: vec![EntryStatus::Different, EntryStatus::LeftOnly],
+            folder_files_only: true,
             ..Settings::default()
         };
         save_to(&p, &s).unwrap();

@@ -13,9 +13,15 @@ type Side = "left" | "right";
 const ENCODINGS = ["UTF-8", "UTF-16LE", "UTF-16BE", "EUC-KR", "windows-1252", "Shift_JIS", "GBK", "Big5"];
 const LINE_ENDINGS: Array<[LineEnding, string]> = [["crLf", "CRLF"], ["lf", "LF"], ["cr", "CR"]];
 
+// CodeMirror's Accept copies from the right document; Reject copies from the left.
 const PHRASES = {
-  ko: { "$ unchanged lines": "변경 없는 $줄 (클릭하여 펼치기)", "$ more lines": "$줄 더 보기" },
-  en: {},
+  ko: {
+    Accept: "오른쪽",
+    Reject: "왼쪽",
+    "$ unchanged lines": "변경 없는 $줄 (클릭하여 펼치기)",
+    "$ more lines": "$줄 더 보기",
+  },
+  en: { Accept: "Right", Reject: "Left" },
 } as const;
 
 const EMPTY: CompareSnapshot = {

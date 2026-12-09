@@ -63,6 +63,7 @@ export const DEFAULT_SETTINGS: Settings = {
   filePatterns: null,
   fileViewMode: "split",
   folderStatuses: [],
+  folderFilesOnly: false,
   compareContents: true,
   autoCheckUpdates: true,
 };

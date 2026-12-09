@@ -71,6 +71,7 @@ export interface Settings {
   filePatterns: string | null;
   fileViewMode: ViewMode;
   folderStatuses: EntryStatus[];
+  folderFilesOnly: boolean;
   /** Folder compare: verify file contents (true) or trust size + modification time (false). */
   compareContents: boolean;
   autoCheckUpdates: boolean;

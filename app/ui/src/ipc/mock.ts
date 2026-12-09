@@ -42,7 +42,8 @@ function lcsHunks(a: string, b: string): number[] {
 
 let settings: Settings = {
   theme: "system", language: "system", fontSize: 13, collapseMinLines: 8, excludeNames: [".git", "node_modules"],
-  fileFilter: "all", filePatterns: null, fileViewMode: "split", folderStatuses: [], compareContents: true, autoCheckUpdates: true,
+  fileFilter: "all", filePatterns: null, fileViewMode: "split", folderStatuses: [], folderFilesOnly: false,
+  compareContents: true, autoCheckUpdates: true,
 };
 let job = 0;
 
