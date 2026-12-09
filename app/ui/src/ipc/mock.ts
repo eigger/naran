@@ -1,6 +1,6 @@
 // In-memory backend used when the UI runs in a plain browser (no Tauri). Development aid only.
 
-import type { FileContent, FolderEntry, RecentItem, RecentKind, Settings } from "./types";
+import type { FileContent, FolderEntry, RecentEntry, RecentKind, Settings } from "./types";
 
 type Handler = (p: unknown) => void;
 const listeners = new Map<string, Set<Handler>>();
@@ -46,7 +46,7 @@ let settings: Settings = {
   compareContents: true, autoCheckUpdates: true,
 };
 let job = 0;
-let recent: RecentItem[] = [];
+let recent: RecentEntry[] = [];
 
 export const mock = {
   listen(name: string, h: Handler) {
@@ -70,7 +70,7 @@ export const mock = {
       case "get_recent": return recent as T;
       case "record_recent": {
         const { kind, left, right } = args as { kind: RecentKind; left: string; right: string };
-        recent = [{ kind, left, right, openedMs: Date.now(), missing: false }, ...recent.filter((r) => !(r.kind === kind && r.left === left && r.right === right))].slice(0, 20);
+        recent = [{ kind, left, right, openedMs: Date.now() }, ...recent.filter((r) => !(r.kind === kind && r.left === left && r.right === right))].slice(0, 20);
         return undefined as T;
       }
       case "remove_recent": {
@@ -78,6 +78,7 @@ export const mock = {
         recent = recent.filter((r) => !(r.kind === kind && r.left === left && r.right === right));
         return undefined as T;
       }
+      case "paths_exist": return (args.paths as string[]).map(() => true) as T;
       case "clear_recent": recent = []; return undefined as T;
       case "cancel_job": return true as T;
       case "compare_folders": {

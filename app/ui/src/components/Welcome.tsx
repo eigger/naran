@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, onFileDrop, pickPath } from "../ipc/api";
-import type { RecentItem } from "../ipc/types";
+import type { RecentEntry, RecentItem } from "../ipc/types";
 import { useStore, type Tab } from "../store";
 import { basename, relativeTime, shortenPath } from "../util";
 import styles from "./Welcome.module.css";
@@ -12,7 +12,14 @@ export function Welcome({ tab }: Props) {
   const openPair = useStore((s) => s.openPair);
   const askConfirm = useStore((s) => s.askConfirm);
   const lang = useStore((s) => s.lang());
+  const toast = useStore((s) => s.toast);
   const [recent, setRecent] = useState<RecentItem[]>([]);
+  const leftInput = useRef<HTMLInputElement>(null);
+  // Guards against stale responses: bumped by every load and every local change.
+  const recentSeq = useRef(0);
+  const lastLoad = useRef(0);
+  // Pending remove/clear writes, so a reload never reads the file before they land.
+  const recentWrites = useRef<Promise<unknown>>(Promise.resolve());
   const [left, setLeft] = useState(tab.left);
   const [right, setRight] = useState(tab.right);
   const [over, setOver] = useState(false);
@@ -52,31 +59,55 @@ export function Welcome({ tab }: Props) {
   // in its own window, which records its entry there).
   useEffect(() => {
     let alive = true;
-    const load = () =>
-      void api
-        .getRecent()
-        .then((items) => alive && setRecent(items))
-        .catch(() => {});
-    load();
-    window.addEventListener("focus", load);
+    const load = async () => {
+      const seq = ++recentSeq.current;
+      lastLoad.current = Date.now();
+      try {
+        await recentWrites.current;
+        const entries: RecentEntry[] = await api.getRecent();
+        if (!alive || seq !== recentSeq.current) return;
+        setRecent(entries.map((e) => ({ ...e, missing: false })));
+        // Existence is checked after the list is visible: a slow drive must not delay it.
+        const paths = entries.flatMap((e) => [e.left, e.right]);
+        const exists = await api.pathsExist(paths);
+        if (!alive || seq !== recentSeq.current) return;
+        setRecent(entries.map((e, i) => ({ ...e, missing: !(exists[2 * i] && exists[2 * i + 1]) })));
+      } catch {
+        /* history is best effort */
+      }
+    };
+    const onFocus = () => {
+      if (Date.now() - lastLoad.current > 400) void load();
+    };
+    void load();
+    window.addEventListener("focus", onFocus);
     return () => {
       alive = false;
-      window.removeEventListener("focus", load);
+      window.removeEventListener("focus", onFocus);
     };
   }, []);
 
   const openRecent = (item: RecentItem) => {
-    if (item.missing) return;
+    if (item.missing) {
+      toast(`${t("recent.missing")}: ${basename(item.left)} ↔ ${basename(item.right)}`, "error");
+      return;
+    }
     void openPair(item.left, item.right, tab.id);
   };
   const removeRecent = (item: RecentItem) => {
+    recentSeq.current++;
     setRecent((list) => list.filter((x) => x !== item));
-    void api.removeRecent(item.kind, item.left, item.right).catch(() => {});
+    recentWrites.current = recentWrites.current
+      .then(() => api.removeRecent(item.kind, item.left, item.right))
+      .catch(() => {});
   };
   const clearRecent = async () => {
     if (!(await askConfirm(t("recent.confirmClear"), { safeDefault: true, okLabel: t("recent.clearOk") }))) return;
+    recentSeq.current++;
     setRecent([]);
-    void api.clearRecent().catch(() => {});
+    recentWrites.current = recentWrites.current.then(() => api.clearRecent()).catch(() => {});
+    // The focused "clear" button disappears with the list; keep keyboard focus in the form.
+    leftInput.current?.focus();
   };
 
   const browse = async (side: "left" | "right", directory: boolean) => {
@@ -90,6 +121,7 @@ export function Welcome({ tab }: Props) {
     <div className={styles.row}>
       <label className={styles.label}>{t(side === "left" ? "welcome.left" : "welcome.right")}</label>
       <input
+        ref={side === "left" ? leftInput : undefined}
         className={`input ${styles.path}`}
         value={value}
         placeholder={t("welcome.placeholder")}

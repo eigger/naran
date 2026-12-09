@@ -259,7 +259,8 @@ export const useStore = create<State>((set, get) => ({
     switch (req.kind) {
       case "file":
       case "folder":
-        // Every UI, CLI and shell-menu open ends here. History is best effort, never blocking.
+        // Opens from the UI, CLI and shell menus end here and are recorded. Files opened from inside a
+        // folder comparison are intentionally not. History is best effort, never blocking.
         void api.recordRecent(req.kind, req.left, req.right).catch(() => {});
         return req.kind === "file"
           ? get().openFileCompare(req.left, req.right, replaceId)

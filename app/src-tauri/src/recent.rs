@@ -1,11 +1,13 @@
 //! Recent comparisons stored in `recent.json` next to `settings.json` (local only).
 //!
 //! Entries are unique per (kind, left, right), newest first, capped at `MAX_ENTRIES`. Loading is
-//! lenient: invalid entries are dropped, and a file that is not valid JSON is copied to
-//! `recent.json.bak` before the next save overwrites it.
+//! lenient: invalid entries are dropped. A file that is not valid UTF-8/JSON, or whose entries are
+//! all invalid, is copied to `recent.json.bak` (once per distinct content) and treated as empty.
+//! Any other read error (sharing violation, permission) is reported and the file is not touched.
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::mpsc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use naran_core::Error;
 use serde::{Deserialize, Serialize};
@@ -14,6 +16,9 @@ use serde_json::Value;
 use crate::settings::{data_dir, lock_beside};
 
 pub const MAX_ENTRIES: usize = 20;
+
+/// Upper bound for the whole existence check of the list (slow network or sleeping drives).
+const EXISTS_TIMEOUT: Duration = Duration::from_millis(1500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,25 +37,45 @@ pub struct RecentEntry {
     pub opened_ms: u64,
 }
 
-/// An entry as shown to the UI, with whether either path no longer exists.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RecentItem {
-    #[serde(flatten)]
-    pub entry: RecentEntry,
-    pub missing: bool,
+fn is_separator(c: char) -> bool {
+    c == '\\' || c == '/'
 }
 
-fn same_path(a: &str, b: &str) -> bool {
-    if cfg!(windows) {
-        a.eq_ignore_ascii_case(b)
+fn is_root(s: &str) -> bool {
+    s == "/" || s == "\\" || (s.len() == 3 && s.as_bytes()[1] == b':')
+}
+
+/// Strips a `\\?\` prefix and trailing separators (except for roots such as `C:\` and `/`).
+fn normalize_path(p: &str) -> String {
+    let mut s = p.trim().to_string();
+    let stripped = if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        Some(format!(r"\\{rest}"))
     } else {
-        a == b
+        s.strip_prefix(r"\\?\").map(str::to_string)
+    };
+    if let Some(stripped) = stripped {
+        s = stripped;
+    }
+    while s.len() > 1 && s.ends_with(is_separator) && !is_root(&s) {
+        s.pop();
+    }
+    s
+}
+
+fn path_key(p: &str) -> String {
+    let normalized = normalize_path(p);
+    // Windows paths are case-insensitive; macOS and Linux are compared exactly.
+    if cfg!(windows) {
+        normalized.to_lowercase()
+    } else {
+        normalized
     }
 }
 
 fn same_entry(a: &RecentEntry, b: &RecentEntry) -> bool {
-    a.kind == b.kind && same_path(&a.left, &b.left) && same_path(&a.right, &b.right)
+    a.kind == b.kind
+        && path_key(&a.left) == path_key(&b.left)
+        && path_key(&a.right) == path_key(&b.right)
 }
 
 /// Puts `entry` first, dropping any older entry for the same pair and anything over the cap.
@@ -83,25 +108,47 @@ fn backup_path(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Reads the list, newest first. Missing file: empty. Corrupt file: backed up, empty.
-fn load_from(path: &Path) -> Vec<RecentEntry> {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Vec::new();
+/// Copies an unusable file to `.bak` unless the backup already holds the same bytes.
+fn back_up(path: &Path, bytes: &[u8]) {
+    let backup = backup_path(path);
+    if std::fs::read(&backup).is_ok_and(|existing| existing == bytes) {
+        return;
+    }
+    let _ = std::fs::write(backup, bytes);
+}
+
+fn parse_items(bytes: &[u8]) -> Option<Vec<Value>> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    value.get("entries")?.as_array().cloned()
+}
+
+/// Reads the list, newest first. Missing file: empty. Unusable content: backed up, empty.
+/// Other I/O errors are returned so the caller does not overwrite a file it could not read.
+fn read_list(path: &Path) -> Result<Vec<RecentEntry>, Error> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(source) => {
+            return Err(Error::Io {
+                path: path.to_path_buf(),
+                source,
+            })
+        }
     };
-    let parsed = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}'));
-    let items = match &parsed {
-        Ok(v) => v.get("entries").and_then(Value::as_array),
-        Err(_) => None,
-    };
-    let Some(items) = items else {
-        let _ = std::fs::copy(path, backup_path(path));
-        return Vec::new();
+    let Some(items) = parse_items(&bytes) else {
+        back_up(path, &bytes);
+        return Ok(Vec::new());
     };
     let mut valid: Vec<RecentEntry> = items
         .iter()
         .filter_map(|item| RecentEntry::deserialize(item).ok())
-        .filter(|e| !e.left.is_empty() && !e.right.is_empty())
+        .filter(|e| !e.left.trim().is_empty() && !e.right.trim().is_empty())
         .collect();
+    if valid.is_empty() && !items.is_empty() {
+        // Valid JSON but nothing usable (unknown kinds, wrong shape): keep it for recovery.
+        back_up(path, &bytes);
+    }
     // Repair the order even if the file was edited by hand, then keep the newest duplicate.
     valid.sort_by_key(|e| std::cmp::Reverse(e.opened_ms));
     let mut out: Vec<RecentEntry> = Vec::new();
@@ -111,7 +158,7 @@ fn load_from(path: &Path) -> Vec<RecentEntry> {
         }
     }
     out.truncate(MAX_ENTRIES);
-    out
+    Ok(out)
 }
 
 fn save_to(path: &Path, list: &[RecentEntry]) -> Result<(), Error> {
@@ -131,19 +178,37 @@ fn modify(path: &Path, f: impl FnOnce(Vec<RecentEntry>) -> Vec<RecentEntry>) -> 
     // best effort: if the lock cannot be taken within the bounded wait, still write (the atomic
     // replace keeps the file valid) rather than fail or block opening a comparison.
     let _lock = lock_beside(path, "recent.lock").ok();
-    let list = f(load_from(path));
+    let list = f(read_list(path)?);
     save_to(path, &list)
 }
 
-/// Loads the list and marks entries whose left or right path no longer exists.
-pub fn list() -> Vec<RecentItem> {
-    load_from(&recent_path())
-        .into_iter()
-        .map(|entry| {
-            let missing = !Path::new(&entry.left).exists() || !Path::new(&entry.right).exists();
-            RecentItem { entry, missing }
-        })
-        .collect()
+/// The stored list, newest first. Existence of the paths is checked separately (`existing`).
+pub fn list() -> Vec<RecentEntry> {
+    read_list(&recent_path()).unwrap_or_default()
+}
+
+/// For each path, whether it exists. Checks run in parallel; paths that do not answer within
+/// `EXISTS_TIMEOUT` (disconnected network drive) are reported as existing so they stay usable.
+pub fn existing(paths: Vec<String>) -> Vec<bool> {
+    let (tx, rx) = mpsc::channel();
+    let count = paths.len();
+    for (i, p) in paths.into_iter().enumerate() {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send((i, Path::new(&p).exists()));
+        });
+    }
+    drop(tx);
+    let mut out = vec![true; count];
+    let deadline = Instant::now() + EXISTS_TIMEOUT;
+    for _ in 0..count {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(left) {
+            Ok((i, exists)) => out[i] = exists,
+            Err(_) => break,
+        }
+    }
+    out
 }
 
 pub fn record(kind: RecentKind, left: String, right: String) -> Result<(), Error> {
@@ -157,7 +222,8 @@ fn record_at(
     right: String,
     opened_ms: u64,
 ) -> Result<(), Error> {
-    if left.trim().is_empty() || right.trim().is_empty() {
+    let (left, right) = (normalize_path(&left), normalize_path(&right));
+    if left.is_empty() || right.is_empty() {
         return Ok(());
     }
     let entry = RecentEntry {
@@ -235,19 +301,44 @@ mod tests {
     }
 
     #[test]
-    fn record_round_trips_and_clear_empties() {
+    fn normalize_strips_trailing_separators_but_keeps_roots() {
+        assert_eq!(normalize_path(r"C:\a b\"), r"C:\a b");
+        assert_eq!(normalize_path("/home/u/dir//"), "/home/u/dir");
+        assert_eq!(normalize_path(r"C:\"), r"C:\");
+        assert_eq!(normalize_path("/"), "/");
+        assert_eq!(normalize_path(r"\\?\C:\a\b\"), r"C:\a\b");
+        assert_eq!(normalize_path(r"\\?\UNC\srv\share\x"), r"\\srv\share\x");
+        assert_eq!(normalize_path("  /x/y  "), "/x/y");
+    }
+
+    #[test]
+    fn trailing_separator_variants_are_one_entry() {
+        let list = push(Vec::new(), entry("/a/b", "/c", 1));
+        let list = push(list, entry("/a/b/", "/c/", 2));
+        assert_eq!(list.len(), 1);
+    }
+
+    #[test]
+    fn windows_paths_compare_case_insensitively_including_non_ascii() {
+        let same = path_key(r"C:\Ärger\File") == path_key(r"c:\ärger\file");
+        assert_eq!(same, cfg!(windows));
+    }
+
+    #[test]
+    fn record_stores_normalized_paths_and_round_trips() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sub").join("recent.json");
-        assert!(load_from(&path).is_empty());
+        assert!(read_list(&path).unwrap().is_empty());
         record_at(&path, RecentKind::File, "a".into(), "b".into(), 10).unwrap();
-        record_at(&path, RecentKind::Folder, "c".into(), "d".into(), 20).unwrap();
+        record_at(&path, RecentKind::Folder, "/c/".into(), "/d/".into(), 20).unwrap();
         record_at(&path, RecentKind::File, "a".into(), "b".into(), 30).unwrap();
-        let list = load_from(&path);
+        let list = read_list(&path).unwrap();
         assert_eq!(list.len(), 2);
         assert_eq!((list[0].left.as_str(), list[0].opened_ms), ("a", 30));
         assert_eq!(list[1].kind, RecentKind::Folder);
+        assert_eq!(list[1].left, "/c");
         modify(&path, |_| Vec::new()).unwrap();
-        assert!(load_from(&path).is_empty());
+        assert!(read_list(&path).unwrap().is_empty());
     }
 
     #[test]
@@ -266,7 +357,7 @@ mod tests {
                 });
             }
         });
-        assert_eq!(load_from(&path).len(), 12);
+        assert_eq!(read_list(&path).unwrap().len(), 12);
     }
 
     #[test]
@@ -282,14 +373,50 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("recent.json");
         std::fs::write(&path, "{ not json").unwrap();
-        assert!(load_from(&path).is_empty());
-        assert_eq!(
-            std::fs::read_to_string(dir.path().join("recent.json.bak")).unwrap(),
-            "{ not json"
-        );
+        assert!(read_list(&path).unwrap().is_empty());
+        let bak = dir.path().join("recent.json.bak");
+        assert_eq!(std::fs::read_to_string(&bak).unwrap(), "{ not json");
+        // Reading again does not rewrite an identical backup.
+        assert!(read_list(&path).unwrap().is_empty());
+        assert_eq!(std::fs::read_to_string(&bak).unwrap(), "{ not json");
         // The next record starts a fresh, valid file.
         record_at(&path, RecentKind::File, "a".into(), "b".into(), 5).unwrap();
-        assert_eq!(load_from(&path).len(), 1);
+        assert_eq!(read_list(&path).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn non_utf8_file_is_backed_up_not_silently_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recent.json");
+        let bytes = [0xff, 0xfe, 0x80, b'{'];
+        std::fs::write(&path, bytes).unwrap();
+        record_at(&path, RecentKind::File, "a".into(), "b".into(), 5).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("recent.json.bak")).unwrap(), bytes);
+        assert_eq!(read_list(&path).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn all_invalid_entries_count_as_corrupt() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recent.json");
+        let text = r#"{"version":1,"entries":[{"kind":"bogus","left":"x","right":"y","openedMs":1}]}"#;
+        std::fs::write(&path, text).unwrap();
+        assert!(read_list(&path).unwrap().is_empty());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("recent.json.bak")).unwrap(),
+            text
+        );
+    }
+
+    #[test]
+    fn unreadable_file_is_reported_and_left_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        // A directory in place of the file fails to read with a non-NotFound error.
+        let path = dir.path().join("recent.json");
+        std::fs::create_dir(&path).unwrap();
+        assert!(record_at(&path, RecentKind::File, "a".into(), "b".into(), 1).is_err());
+        assert!(path.is_dir());
+        assert!(!dir.path().join("recent.json.bak").exists());
     }
 
     #[test]
@@ -307,10 +434,18 @@ mod tests {
             ]
         });
         std::fs::write(&path, text.to_string()).unwrap();
-        let list = load_from(&path);
+        let list = read_list(&path).unwrap();
         assert_eq!(list.len(), 2);
         assert_eq!((list[0].left.as_str(), list[0].opened_ms), ("old", 3));
         assert_eq!(list[1].left, "new");
         assert!(!dir.path().join("recent.json.bak").exists());
+    }
+
+    #[test]
+    fn existing_reports_per_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let here = dir.path().to_string_lossy().into_owned();
+        let gone = dir.path().join("nope").to_string_lossy().into_owned();
+        assert_eq!(existing(vec![here, gone]), [true, false]);
     }
 }

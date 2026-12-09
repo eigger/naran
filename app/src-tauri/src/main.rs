@@ -127,6 +127,7 @@ fn main() {
             commands::get_settings,
             commands::set_settings,
             commands::get_recent,
+            commands::paths_exist,
             commands::record_recent,
             commands::remove_recent,
             commands::clear_recent,

@@ -11,7 +11,7 @@ import type {
   EolRun,
   LineEnding,
   OpenRequest,
-  RecentItem,
+  RecentEntry,
   RecentKind,
   Settings,
 } from "./types";
@@ -46,7 +46,8 @@ export const api = {
     call<number>("compare_folders", { left, right, options }),
   cancelJob: (jobId: number) => call<boolean>("cancel_job", { jobId }),
   getSettings: () => call<Settings>("get_settings"),
-  getRecent: () => call<RecentItem[]>("get_recent"),
+  getRecent: () => call<RecentEntry[]>("get_recent"),
+  pathsExist: (paths: string[]) => call<boolean[]>("paths_exist", { paths }),
   recordRecent: (kind: RecentKind, left: string, right: string) => call<void>("record_recent", { kind, left, right }),
   removeRecent: (kind: RecentKind, left: string, right: string) => call<void>("remove_recent", { kind, left, right }),
   clearRecent: () => call<void>("clear_recent"),

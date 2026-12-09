@@ -32,6 +32,7 @@ describe("recent helpers", () => {
     expect(relativeTime(now - 5 * 60_000, now, "en")).toBe("5 minutes ago");
     expect(relativeTime(now - 3 * 3600_000, now, "en")).toBe("3 hours ago");
     expect(relativeTime(now - 86400_000, now, "en")).toBe("yesterday");
+    expect(relativeTime(now + 3600_000, now, "en")).toBe("now");
     expect(relativeTime(now - 3 * 86400_000, now, "ko")).toBe("3일 전");
   });
 });

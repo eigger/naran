@@ -54,7 +54,7 @@ export function shortenPath(p: string, max = 52): string {
 /** Locale aware relative time such as "3분 전" / "3 minutes ago". */
 export function relativeTime(ms: number, now: number, locale: string): string {
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
-  const sec = Math.round((ms - now) / 1000);
+  const sec = Math.round((Math.min(ms, now) - now) / 1000); // never "in the future"
   const abs = Math.abs(sec);
   if (abs < 45) return rtf.format(0, "second");
   if (abs < 3600) return rtf.format(Math.round(sec / 60), "minute");

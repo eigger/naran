@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::cli::{self, OpenRequest, RequestKind};
 use crate::finder;
-use crate::recent::{self, RecentItem, RecentKind};
+use crate::recent::{self, RecentEntry, RecentKind};
 use crate::settings::{self, Settings};
 
 /// Minimum spacing between `folder-progress` events.
@@ -314,8 +314,14 @@ pub async fn set_settings(
 }
 
 #[tauri::command]
-pub async fn get_recent() -> Result<Vec<RecentItem>, Error> {
+pub async fn get_recent() -> Result<Vec<RecentEntry>, Error> {
     blocking(|| Ok(recent::list())).await
+}
+
+/// Which of the given paths exist (a separate call so a slow drive never delays the list).
+#[tauri::command]
+pub async fn paths_exist(paths: Vec<String>) -> Result<Vec<bool>, Error> {
+    blocking(move || Ok(recent::existing(paths))).await
 }
 
 #[tauri::command]

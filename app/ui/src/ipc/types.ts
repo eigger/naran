@@ -43,13 +43,16 @@ export type RequestKind = "file" | "folder" | "mismatch" | "missing" | "single";
 
 export type RecentKind = "file" | "folder";
 
-export interface RecentItem {
+export interface RecentEntry {
   kind: RecentKind;
   left: string;
   right: string;
   /** Last opened time, ms since the Unix epoch. */
   openedMs: number;
-  /** True when either path no longer exists. */
+}
+
+/** An entry plus whether either path no longer exists (filled in after the list is shown). */
+export interface RecentItem extends RecentEntry {
   missing: boolean;
 }
 
