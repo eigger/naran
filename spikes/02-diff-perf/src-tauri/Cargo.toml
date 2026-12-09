@@ -1,0 +1,17 @@
+[package]
+name = "naran-spike-diff-perf"
+version = "0.0.1"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+imara-diff = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"

@@ -1,0 +1,44 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Node / frontend
+node_modules/
+dist/
+.vite/
+
+# C++ / Visual Studio
+.vs/
+*.user
+[Bb]in/
+[Oo]bj/
+x64/
+ARM64/
+Debug/
+Release/
+
+# Packaging output
+*.msix
+*.msixbundle
+*.appxsym
+*.pfx
+out/
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Secrets (never commit private keys)
+*.key
+*.key.pub
+.env
+.env.*
+
+# Tauri generated
+**/src-tauri/gen/
+
+# Claude Code local settings
+.claude/settings.local.json

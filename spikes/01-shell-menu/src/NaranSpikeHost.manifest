@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity version="0.0.1.0" name="Naran.Spike.Host" type="win32"/>
+  <msix xmlns="urn:schemas-microsoft-com:msix.v1"
+        publisher="CN=Naran"
+        packageName="Naran.Spike.ShellMenu"
+        applicationId="NaranSpike"/>
+</assembly>

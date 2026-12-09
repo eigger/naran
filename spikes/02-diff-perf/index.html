@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>Naran Spike 2 - diff performance</title>
+  <style>
+    html, body { margin: 0; height: 100%; font: 13px "Segoe UI Variable", "Segoe UI", sans-serif; }
+    body { display: flex; flex-direction: column; }
+    #bar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #ddd; flex-wrap: wrap; }
+    #results { padding: 4px 12px; border-bottom: 1px solid #ddd; font-family: Consolas, monospace; white-space: pre; max-height: 30vh; overflow: auto; }
+    #host { flex: 1; min-height: 0; overflow: hidden; }
+    #host .cm-mergeView { height: 100%; overflow: auto; }
+    #host .cm-editor { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; }
+    .cm-changedLine { background: #e6ffec !important; }
+    .cm-merge-a .cm-changedLine, .cm-deletedChunk { background: #ffebe9 !important; }
+    .cm-changedText { background: #abf2bc !important; }
+    .cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText { background: #ffc1c0 !important; }
+  </style>
+</head>
+<body>
+  <div id="bar">
+    <label>줄 수
+      <select id="lines">
+        <option value="10000">10,000</option>
+        <option value="100000" selected>100,000</option>
+        <option value="300000">300,000</option>
+      </select>
+    </label>
+    <label>변경 비율
+      <select id="ratio">
+        <option value="0.001">0.1%</option>
+        <option value="0.01" selected>1%</option>
+        <option value="0.05">5%</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="collapse" checked /> 바뀌지 않은 구간 접기</label>
+    <button id="run">측정</button>
+    <button id="runAll">전체 측정</button>
+    <span id="status"></span>
+  </div>
+  <div id="results"></div>
+  <div id="host"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+LIBRARY NaranShell3
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

@@ -1,0 +1,4 @@
+LIBRARY NaranShellSpike
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap10 desktop4 desktop5 com rescap">
+
+  <Identity Name="Naran.Spike.ShellMenu" Publisher="CN=Naran" Version="0.0.1.0" ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Naran Shell Menu Spike</DisplayName>
+    <PublisherDisplayName>Naran</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+  </Properties>
+
+  <Resources>
+    <Resource Language="ko-KR" />
+  </Resources>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22621.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+
+  <Applications>
+    <Application Id="NaranSpike" Executable="NaranSpikeHost.exe"
+                 uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements AppListEntry="none" DisplayName="Naran Spike" Description="Naran shell menu spike"
+                          BackgroundColor="transparent"
+                          Square150x150Logo="Assets\Square150x150Logo.png"
+                          Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop5:ItemType Type="*">
+              <desktop5:Verb Id="NaranSpikeCompare" Clsid="6E1C3B7A-4F2D-4B8E-9A51-2C7D8E0F1A23" />
+              <desktop5:Verb Id="NaranSpikeMenu" Clsid="B94D5E21-7C3A-4E6F-8D12-5A9B0C3E4F67" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type="Directory">
+              <desktop5:Verb Id="NaranSpikeCompareDir" Clsid="6E1C3B7A-4F2D-4B8E-9A51-2C7D8E0F1A23" />
+              <desktop5:Verb Id="NaranSpikeMenuDir" Clsid="B94D5E21-7C3A-4E6F-8D12-5A9B0C3E4F67" />
+            </desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="Naran Spike Shell Extension">
+              <com:Class Id="6E1C3B7A-4F2D-4B8E-9A51-2C7D8E0F1A23" Path="NaranShellSpike.dll" ThreadingModel="STA" />
+              <com:Class Id="B94D5E21-7C3A-4E6F-8D12-5A9B0C3E4F67" Path="NaranShellSpike.dll" ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

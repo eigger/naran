@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "spike2-diff-perf",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "spikes/02-diff-perf", "run", "preview"],
+      "port": 5177
+    }
+  ]
+}

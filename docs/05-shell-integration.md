@@ -1,0 +1,123 @@
+# 05. 탐색기 우클릭 메뉴 통합 (Shell Integration)
+
+## 목표
+
+Windows 11 탐색기에서 우클릭했을 때 **처음 뜨는 새 메뉴**에 Naran 항목이 바로 보여야 합니다. "추가 옵션 표시"를 눌러야 보이는 기존 메뉴만으로는 부족합니다.
+
+## 배경: Windows 11 메뉴의 두 단계
+
+| 메뉴 | 등록 방법 | Naran 대응 |
+|---|---|---|
+| 새 메뉴 (첫 화면) | `IExplorerCommand` COM 객체 **+ 패키지 ID** | **필수 (주 경로)** |
+| 기존 메뉴 ("추가 옵션 표시") | 레지스트리 `shell` 동사 또는 `IContextMenu` | 패키지 매니페스트로 등록한 확장이 함께 표시됨 |
+
+레지스트리만으로는 새 메뉴에 절대 올라가지 않습니다. 따라서 Naran은 setup.exe 설치 시 **Sparse Package**를 등록해 패키지 ID를 얻습니다 ([D-006](00-decisions.md#d-006-설치-방식-setupexe--sparse-package), [07 문서](07-packaging.md)).
+
+## 구성 요소
+
+```
+shell/NaranShell/
+ ├─ NaranShell.dll        IExplorerCommand 구현 (C++/WinRT)
+ │   ├─ NaranCompareCommand      최상위 "Naran으로 비교" 항목 (하위 메뉴 보유)
+ │   ├─ SelectLeftCommand        "왼쪽으로 선택"
+ │   ├─ CompareWithLeftCommand   "'파일명'과 비교"
+ │   ├─ CompareSelectedCommand   "선택한 2개 비교"
+ │   └─ MergeThreeCommand        "3-way 병합" (P1)
+ └─ (AppxManifest.xml에서 등록)
+```
+
+## 검증 결과 (Spike 1)
+
+[spikes/01-shell-menu/RESULT.md](../spikes/01-shell-menu/RESULT.md)에서 이 설계대로 동작하는 것을 확인했습니다.
+
+- 구현은 C++/WinRT 대신 Windows SDK에 기본 포함된 **WRL**로 충분했습니다 (외부 의존성 없음).
+- **최신 Windows 11(빌드 26300)은 패키지 앱의 우클릭 항목을 기본으로 "앱 확장" 하위 메뉴 안에 묶어서 보여줍니다.**
+  - Windows 설정의 "앱 확장" 페이지에서 앱별 스위치를 켜면 첫 메뉴에 바로 표시됩니다 (기본값은 꺼짐).
+  - 이 설정은 앱이 쓸 수 있는 레지스트리에 없어서 **자동으로 켤 수 없습니다** (검증함). Naran도 대신 바꾸지 않습니다.
+  - 설치 마지막 화면에서 물어보고, 원하면 `ms-settings:personalization-contextmenu`(개인 설정 > 상황에 맞는 메뉴)를 열어 안내합니다. 앱 설정 화면에도 같은 버튼을 둡니다. → [D-008](00-decisions.md#d-008-앱-확장-첫-메뉴-표시-물어보고-설정-페이지를-연다)
+  - 아래 표의 메뉴는 기본 상태에서는 `앱 확장 ▸` 안에, 스위치를 켜면 첫 메뉴에 표시됩니다.
+
+## 메뉴 동작 규칙
+
+| 선택 상태 | 표시되는 메뉴 |
+|---|---|
+| 1개 선택, 저장된 왼쪽 없음 | **Naran** ▸ 왼쪽으로 선택 |
+| 1개 선택, 저장된 왼쪽 있음 (같은 종류: 파일↔파일, 폴더↔폴더) | **Naran** ▸ 'report_v1.txt'와 비교 / 왼쪽으로 다시 선택 / 선택 지우기 |
+| 2개 선택 (같은 종류) | **Naran으로 비교** (하위 메뉴 없이 바로 실행) |
+| 3개 선택 (파일) | **Naran** ▸ 3-way 병합… (P1) |
+| 파일 + 폴더 혼합, 4개 이상 | 표시하지 않음 (`ECS_HIDDEN`) |
+
+- 메뉴 문구는 `IExplorerCommand::GetTitle`에서 동적으로 만듭니다.
+- 표시 여부는 `IExplorerCommand::GetState`에서 결정합니다.
+- 하위 메뉴는 `ECF_HASSUBCOMMANDS` + `IEnumExplorerCommand`로 구현합니다.
+- 아이콘은 `GetIcon`에서 exe 내 아이콘 리소스 경로를 반환합니다.
+
+## 왼쪽 선택 상태 저장
+
+**배경**: Sparse Package + `win32App` 동작에서는 레지스트리와 AppData 쓰기가 가상화되지 않는 것이 원칙입니다. 다만 셸 확장은 탐색기 프로세스 안에서 돌기 때문에, 상태를 앱과 공유하기보다 셸 확장이 독립적으로 관리하는 편이 단순하고 안전합니다.
+
+**결정**: "왼쪽 선택" 상태는 **셸 확장이 혼자 쓰고 혼자 읽습니다.** 앱에는 최종 실행 시 경로 2개를 인자로만 넘깁니다.
+
+- 저장 위치: `HKCU\Software\Naran\Shell` → `PendingLeft` (REG_SZ), `PendingLeftTime` (만료 판정용)
+- 만료: 저장 후 24시간이 지나면 무시
+- 비교를 실행하면 상태를 비움
+
+> 구현 단계에서 탐색기 내 패키지 DLL의 레지스트리 접근이 실제로 가상화되지 않는지 검증이 필요합니다. 문제가 있으면 `%APPDATA%\Naran\shell-state.json`(셸 확장 전용)으로 대체합니다.
+
+## 앱 실행 규약
+
+셸 확장은 `naran.exe`를 다음 형식으로 실행합니다.
+
+```
+naran.exe compare "<왼쪽 경로>" "<오른쪽 경로>"
+naran.exe merge   "<base>" "<local>" "<remote>"      (P1)
+```
+
+- exe 위치: 셸 확장 DLL과 같은 패키지 폴더에서 찾음 (`GetModuleFileName` 기준 상대 경로)
+- 실행: `ShellExecuteEx` 또는 `CreateProcess`. 실패하면 조용히 무시하고 탐색기에는 영향을 주지 않음
+
+## 안정성 원칙 (탐색기를 죽이지 않기)
+
+1. 셸 확장 안에서는 **파일을 읽지 않습니다** (경로 문자열만 다룸)
+2. 모든 COM 메서드는 `try/catch`로 감싸고, 예외를 밖으로 던지지 않음
+3. 네트워크 경로나 느린 드라이브에 대해 속성 조회를 최소화합니다 (파일/폴더 구분만)
+4. 외부 의존성 없이 C++/WinRT와 Win32만 사용
+5. 디버그 빌드에서는 `OutputDebugString`으로 로그 출력
+
+## 매니페스트 등록 (초안, Sparse Package 매니페스트에 포함)
+
+```xml
+<Extensions>
+  <desktop4:Extension Category="windows.fileExplorerContextMenus">
+    <desktop4:FileExplorerContextMenus>
+      <desktop5:ItemType Type="*">
+        <desktop5:Verb Id="NaranCompare" Clsid="{GUID-TBD}" />
+      </desktop5:ItemType>
+      <desktop5:ItemType Type="Directory">
+        <desktop5:Verb Id="NaranCompareDir" Clsid="{GUID-TBD}" />
+      </desktop5:ItemType>
+    </desktop4:FileExplorerContextMenus>
+  </desktop4:Extension>
+
+  <com:Extension Category="windows.comServer">
+    <com:ComServer>
+      <com:SurrogateServer DisplayName="Naran Shell Extension">
+        <com:Class Id="{GUID-TBD}" Path="NaranShell.dll" ThreadingModel="STA" />
+      </com:SurrogateServer>
+    </com:ComServer>
+  </com:Extension>
+</Extensions>
+```
+
+CLSID는 구현 단계에서 생성해 고정하고, 이후에는 절대 바꾸지 않습니다.
+
+## 포터블 버전
+
+- 포터블 ZIP은 Sparse Package를 등록하지 않으므로 새 메뉴에 나오지 않습니다.
+- 설정에서 "기존 메뉴에 등록" 버튼을 제공해 `HKCU\Software\Classes\*\shell\Naran`에 등록합니다 (관리자 권한 불필요, "추가 옵션 표시" 안에만 표시).
+
+## 참고 자료
+
+- Microsoft Docs: *Integrate a packaged desktop app with File Explorer*
+- Microsoft Docs: *Grant package identity by packaging with external location* (Sparse Package)
+- PowerToys의 `PowerRename`, `ImageResizer` 셸 확장 구현 (MIT 라이선스, 구조 참고용)
