@@ -14,7 +14,7 @@
 
 > 가장 위험한 부분은 우클릭 메뉴입니다. 그래서 Spike 1을 가장 먼저 진행합니다.
 
-### M1. 초기 베타 (0.1)
+### M1. 초기 베타 (0.1, 완료)
 - 텍스트 파일 비교: Split/Unified, 단어 단위 강조, 접기, 미니맵
 - 편집, 블록 복사, Undo/Redo, 저장 (인코딩·줄바꿈 유지)
 - 폴더 비교: 빠른 판정과 내용 검증, 상태별 표시 필터, 더블클릭으로 파일 비교
@@ -26,7 +26,7 @@
   - [x] 깨끗한 Windows 11 x64에서 설치, 탐색기로 비교 열기, 제거 확인
   - [x] GitHub Releases에 `v0.1.0` 프리릴리스 배포
 
-### M2. 1.0 출시
+### M2. 1.0 출시 (완료)
 - 외부에서 수정된 파일 저장 시 충돌 확인
 - 현재 버전 표시, 정식 버전 확인 및 서명 검증을 거친 업데이트 설치
 
@@ -54,15 +54,15 @@
   - [x] macOS와 Linux에서 앱이 빌드되고 실행됨 (비교 엔진, UI, CLI, 단일 인스턴스)
   - [x] CI가 Windows, macOS, Ubuntu 22.04에서 clippy와 테스트 실행
 - **Spike 4(WebKit 성능 측정)는 하지 않습니다.** 결과와 상관없이 구조(Tauri + CodeMirror, Rust diff)를 바꾸지 않고, 사전 확인할 Mac·Linux 기기도 없습니다 ([D-010](00-decisions.md#d-010-macoslinux-배포-2단계)).
-- **2단계. 배포** (같은 GitHub Release)
-  - [ ] macOS: Universal `.dmg` 하나, ad-hoc 서명, 공증 안 함, `.app.tar.gz`로 자동 업데이트
-  - [ ] Linux x86_64 (Ubuntu 22.04 빌드): AppImage(자동 업데이트), `.deb`, `.rpm`(자동 업데이트 없음, 앱이 릴리스 페이지 안내)
-  - [ ] `latest.json`에 `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64` 항목 추가
-  - [ ] README 설치 안내(Gatekeeper 우회, AppImage 실행, NVIDIA 흰 화면)와 이슈 템플릿
+- **2단계. 배포** (완료, PR #18, v1.1.0)
+  - [x] macOS: Universal `.dmg` 하나, ad-hoc 서명, 공증 안 함, `.app.tar.gz`로 자동 업데이트
+  - [x] Linux x86_64 (Ubuntu 22.04 빌드): AppImage(자동 업데이트), `.deb`, `.rpm`(자동 업데이트 없음, 앱이 릴리스 페이지 안내)
+  - [x] `latest.json`에 `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64` 항목 추가
+  - [x] README 설치 안내(Gatekeeper 우회, AppImage 실행, NVIDIA 흰 화면)와 이슈 템플릿
   - 지원 기준: Ubuntu 22.04 / Debian 12 이상 (WebKitGTK 4.1)
   - **운영**: 출시 전 실기기 검증 없이 공개하고, 문제는 사용하면서 고칩니다. 이슈에는 OS, 배포판, GPU 정보를 받습니다.
 - **3단계. 파일 관리자 통합**
-  - [x] macOS: Finder 빠른 동작 ([D-011](00-decisions.md#d-011-macos-finder-통합-빠른-동작), 이 PR). 앱 설정에서 설치
+  - [x] macOS: Finder 빠른 동작 ([D-011](00-decisions.md#d-011-macos-finder-통합-빠른-동작), PR #20, v1.1.1). 앱 설정에서 설치
   - [ ] Linux: Nautilus, Dolphin (결정 대기)
 
 ## 위험 요소
