@@ -9,28 +9,58 @@ use std::path::PathBuf;
 
 use tauri::{Emitter, Manager};
 
+const FOLDER_WINDOW_FLAG: &str = "--folder-window";
+
+fn launch_folder(req: &cli::OpenRequest) -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    std::process::Command::new(std::env::current_exe()?)
+        .args(["compare", &req.left, &req.right, FOLDER_WINDOW_FLAG])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()?;
+    Ok(())
+}
+
 fn main() {
     // args_os: an unpaired surrogate in a path must not panic the launcher.
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     let cwd = std::env::current_dir().unwrap_or_default();
     let initial = cli::parse_args(&args, &cwd);
+    let folder_window = args.iter().any(|arg| arg == FOLDER_WINDOW_FLAG)
+        && initial
+            .first()
+            .is_some_and(|req| req.kind == cli::RequestKind::Folder);
 
-    tauri::Builder::default()
-        // Must be registered first. A second launch forwards its arguments to this window.
-        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+    let mut builder = tauri::Builder::default();
+    if !folder_window {
+        // Register first so a second launch can hand off its request before creating a window.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             let state = app.state::<commands::AppState>();
+            let mut focus_main = true;
             for req in cli::parse_args(&argv, &PathBuf::from(cwd)) {
+                if req.kind == cli::RequestKind::Folder {
+                    match launch_folder(&req) {
+                        Ok(()) => {
+                            focus_main = false;
+                            continue;
+                        }
+                        Err(e) => eprintln!("Could not launch folder comparison window: {e}"),
+                    }
+                }
                 // Before the UI is ready the request is queued (see AppState::queue_or_emit).
                 if let Some(req) = state.queue_or_emit(req) {
                     let _ = app.emit("open-request", req);
                 }
             }
-            if let Some(w) = app.get_webview_window("main") {
+            if let Some(w) = app.get_webview_window("main").filter(|_| focus_main) {
                 let _ = w.unminimize();
                 let _ = w.show();
                 let _ = w.set_focus();
             }
-        }))
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .manage(commands::AppState::with_initial(initial))
         .invoke_handler(tauri::generate_handler![
@@ -39,6 +69,7 @@ fn main() {
             commands::open_compare,
             commands::diff_text,
             commands::classify_paths,
+            commands::open_folder_window,
             commands::take_initial_requests,
             commands::compare_folders,
             commands::cancel_job,

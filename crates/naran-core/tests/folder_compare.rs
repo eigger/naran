@@ -141,6 +141,46 @@ fn case_insensitive_pairing_and_excludes() {
 }
 
 #[test]
+fn file_presets_filter_verdicts_and_keep_matching_ancestors() {
+    let (_t, l, r) = setup();
+    for root in [&l, &r] {
+        write(root, "src/APP.CPP", b"same");
+        write(root, "CMakeLists.txt", b"same");
+    }
+    write(&l, "src/App.RC", b"old");
+    write(&r, "src/App.RC", b"new");
+    write(&l, "docs/readme.txt", b"x");
+    write(&r, "docs/readme.txt", b"y");
+    write(&r, "app.csproj", b"x");
+    write(&l, "conflict", b"x");
+    write(&r, "conflict/inner.hpp", b"x");
+    write(&l, ".git/hidden.cpp", b"x");
+    let mut opts = FolderOptions {
+        file_filter: FileFilter::Cpp,
+        exclude_names: vec![".git".into()],
+        ..Default::default()
+    };
+    let (e, s) = compare_folders_collect(&l, &r, &opts, &CancelToken::new()).unwrap();
+    assert_eq!(s.total, 5);
+    assert_eq!(status_of(&e, "src"), EntryStatus::Same);
+    assert_eq!(status_of(&e, "src/APP.CPP"), EntryStatus::Same);
+    assert_eq!(status_of(&e, "CMakeLists.txt"), EntryStatus::Same);
+    assert_eq!(status_of(&e, "conflict"), EntryStatus::TypeMismatch);
+    assert_eq!(status_of(&e, "conflict/inner.hpp"), EntryStatus::RightOnly);
+
+    opts.file_filter = FileFilter::Mfc;
+    let (e, s) = compare_folders_collect(&l, &r, &opts, &CancelToken::new()).unwrap();
+    assert_eq!(s.total, 6);
+    assert_eq!(status_of(&e, "src/App.RC"), EntryStatus::Different);
+    assert_eq!(status_of(&e, "src"), EntryStatus::Different);
+
+    opts.file_filter = FileFilter::Csharp;
+    let (e, s) = compare_folders_collect(&l, &r, &opts, &CancelToken::new()).unwrap();
+    assert_eq!(s.total, 1);
+    assert_eq!(status_of(&e, "app.csproj"), EntryStatus::RightOnly);
+}
+
+#[test]
 fn streams_batches_progress_and_done_last() {
     let (_t, l, r) = setup();
     for i in 0..50 {

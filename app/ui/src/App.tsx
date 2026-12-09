@@ -24,6 +24,13 @@ export function App() {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
   }, [theme, systemDark]);
   useEffect(() => {
+    if (inTauri) {
+      void import("@tauri-apps/api/window")
+        .then(({ getCurrentWindow }) => getCurrentWindow().setTheme(theme === "system" ? null : theme))
+        .catch((error) => console.error("Could not apply the window theme", error));
+    }
+  }, [theme]);
+  useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const h = (e: MediaQueryListEvent) => useStore.getState().setSystemDark(e.matches);
     mq.addEventListener("change", h);
@@ -54,7 +61,9 @@ export function App() {
       await st.loadSettings();
       // The listener must be registered BEFORE taking the queued requests: the backend queues
       // requests until `take_initial_requests`, then emits events, so none can fall in between.
-      await keep(events.onOpenRequest((r) => useStore.getState().handleRequest(r)));
+      await keep(events.onOpenRequest((r) => {
+        void useStore.getState().loadSettings().then(() => useStore.getState().handleRequest(r));
+      }));
       const initial = await api.takeInitialRequests();
       for (const r of initial) useStore.getState().handleRequest(r);
       if (useStore.getState().tabs.length === 0) useStore.getState().newTab();
@@ -80,6 +89,11 @@ export function App() {
       } else if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w") {
         e.preventDefault();
         if (s.activeId) void s.closeTab(s.activeId);
+      } else if (e.key === "Escape" && !e.repeat && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+        const activeTab = s.tabs.find((tab) => tab.id === s.activeId);
+        if (activeTab?.kind !== "file") return;
+        e.preventDefault();
+        void s.closeTab(activeTab.id);
       } else if (e.key === "F5" && !e.shiftKey && !e.altKey && !e.metaKey) {
         // F5 and Ctrl+F5 recompare the active tab.
         e.preventDefault();

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { api } from "../ipc/api";
 import { findDifferenceRow, FOLDER_STATUSES, FolderModel, type FolderRow } from "../folder/model";
 import { registerJob, unregisterJob } from "../folder/registry";
-import type { EntryStatus, SideInfo } from "../ipc/types";
+import { FILE_FILTERS, type EntryStatus, type FileFilter, type SideInfo } from "../ipc/types";
 import { recompareHandles, useStore, type Tab } from "../store";
 import { errorMessage, formatDate, formatSize, joinPath } from "../util";
 import { VirtualList, type VirtualListHandle } from "./VirtualList";
@@ -23,7 +23,10 @@ export function FolderTab({ tab }: Props) {
   const version = useSyncExternalStore(model.subscribe, model.getVersion);
 
   const jobRef = useRef<number | null>(null);
-  const [statuses, setStatuses] = useState<ReadonlySet<EntryStatus>>(new Set());
+  const [fileFilter, setFileFilter] = useState(() => useStore.getState().settings.fileFilter);
+  const [statuses, setStatuses] = useState<ReadonlySet<EntryStatus>>(
+    () => new Set(useStore.getState().settings.folderStatuses),
+  );
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -58,6 +61,7 @@ export function FolderTab({ tab }: Props) {
       const id = await api.compareFolders(tab.left, tab.right, {
         compareContents: contentsRef.current,
         excludeNames: excludeRef.current,
+        fileFilter,
       });
       if (gen !== genRef.current) {
         // The tab was closed or rescanned while the call was pending: stop the orphan job.
@@ -74,7 +78,7 @@ export function FolderTab({ tab }: Props) {
     } catch (e) {
       if (gen === genRef.current) model.setFailed(errorMessage(e));
     }
-  }, [model, stop, tab.left, tab.right]);
+  }, [fileFilter, model, stop, tab.left, tab.right]);
 
   const cancel = () => {
     if (jobRef.current !== null) void api.cancelJob(jobRef.current);
@@ -113,12 +117,15 @@ export function FolderTab({ tab }: Props) {
   }, [model, version]);
   const differencesOnly = statuses.size === DIFFERENCE_FILTER.size && !statuses.has("same");
 
+  const selectStatuses = (next: ReadonlySet<EntryStatus>) => {
+    setStatuses(next);
+    void useStore.getState().updateSettings({ folderStatuses: [...next] });
+  };
+
   const toggleStatus = (status: EntryStatus) => {
-    setStatuses((current) => {
-      const next = new Set(current);
-      if (!next.delete(status)) next.add(status);
-      return next;
-    });
+    const next = new Set(statuses);
+    if (!next.delete(status)) next.add(status);
+    selectStatuses(next);
   };
 
   const moveDifference = useCallback((direction: 1 | -1) => {
@@ -195,6 +202,18 @@ export function FolderTab({ tab }: Props) {
   return (
     <div className={styles.root}>
       <div className={styles.toolbar}>
+        <label className={styles.fileFilter}>
+          {t("folder.fileFilter")}
+          <select className="select" value={fileFilter} onChange={(e) => {
+            const filter = e.target.value as FileFilter;
+            setFileFilter(filter);
+            void useStore.getState().updateSettings({ fileFilter: filter });
+          }}>
+            {Object.entries(FILE_FILTERS).map(([id, label]) => (
+              <option key={id} value={id}>{label ?? t("folder.allFiles")}</option>
+            ))}
+          </select>
+        </label>
         <input ref={searchRef} className={`input ${styles.search}`} aria-label={t("folder.search")} title={`${t("folder.search")} (Ctrl+F)`} placeholder={t("folder.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
         <button className="btn icon" onClick={() => moveDifference(-1)} aria-label={t("toolbar.prev")} title={t("toolbar.prev")}>↑</button>
         <button className="btn icon" onClick={() => moveDifference(1)} aria-label={t("toolbar.next")} title={t("toolbar.next")}>↓</button>
@@ -213,8 +232,8 @@ export function FolderTab({ tab }: Props) {
         )}
       </div>
       <div className={styles.filters} role="group" aria-label={t("folder.resultFilters")}>
-        <button className={`btn ${statuses.size === 0 ? "active" : ""}`} aria-pressed={statuses.size === 0} onClick={() => setStatuses(new Set())}>{t("folder.showAll")}</button>
-        <button className={`btn ${differencesOnly ? "active" : ""}`} aria-pressed={differencesOnly} onClick={() => setStatuses(DIFFERENCE_FILTER)}>{t("folder.diffOnly")}</button>
+        <button className={`btn ${statuses.size === 0 ? "active" : ""}`} aria-pressed={statuses.size === 0} onClick={() => selectStatuses(new Set())}>{t("folder.showAll")}</button>
+        <button className={`btn ${differencesOnly ? "active" : ""}`} aria-pressed={differencesOnly} onClick={() => selectStatuses(DIFFERENCE_FILTER)}>{t("folder.diffOnly")}</button>
         <span className="sep" />
         {FOLDER_STATUSES.map((status) => (
           <button key={status} className={`btn ${statuses.has(status) ? "active" : ""}`} aria-pressed={statuses.has(status)} onClick={() => toggleStatus(status)}>

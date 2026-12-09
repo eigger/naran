@@ -10,7 +10,7 @@
 //! Results are streamed through a callback as [`FolderEvent`]s so the Tauri layer can forward
 //! them as `folder-progress` / `folder-result` events. Cancellation uses [`CancelToken`].
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -50,6 +50,8 @@ pub struct FolderOptions {
     pub mtime_tolerance_ms: u64,
     /// Entry names (file or folder, any depth) to skip, e.g. `[".git", "node_modules"]`.
     pub exclude_names: Vec<String>,
+    /// File types included in the comparison.
+    pub file_filter: FileFilter,
     /// Match names case-insensitively. Defaults to `true` on Windows.
     pub case_insensitive: bool,
     /// Entries per streamed batch.
@@ -64,9 +66,108 @@ impl Default for FolderOptions {
             compare_contents: true,
             mtime_tolerance_ms: 0,
             exclude_names: Vec::new(),
+            file_filter: FileFilter::All,
             case_insensitive: cfg!(windows),
             batch_size: 500,
             threads: 4,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileFilter {
+    #[default]
+    All,
+    Csharp,
+    Cpp,
+    Mfc,
+    Java,
+    Python,
+    Web,
+    Rust,
+}
+
+impl FileFilter {
+    fn matches(self, name: &str) -> bool {
+        const CPP: &[&str] = &[
+            "c", "cc", "cpp", "cxx", "h", "hh", "hpp", "hxx", "inl", "ipp", "ixx", "cppm", "tpp",
+            "sln", "slnx", "vcxproj", "vcproj", "filters", "props", "targets", "cmake", "def",
+        ];
+        const MFC_RESOURCES: &[&str] =
+            &["rc", "rc2", "ico", "cur", "bmp", "manifest", "dlg", "rgs"];
+        let name = name.to_ascii_lowercase();
+        let extension = Path::new(&name).extension().and_then(|ext| ext.to_str());
+        match self {
+            Self::All => true,
+            Self::Csharp => matches!(
+                extension,
+                Some(
+                    "cs" | "csx"
+                        | "sln"
+                        | "slnx"
+                        | "csproj"
+                        | "props"
+                        | "targets"
+                        | "xaml"
+                        | "axaml"
+                        | "resx"
+                        | "config"
+                        | "razor"
+                        | "cshtml"
+                )
+            ),
+            Self::Cpp | Self::Mfc => {
+                name == "cmakelists.txt"
+                    || extension.is_some_and(|ext| {
+                        CPP.contains(&ext) || (self == Self::Mfc && MFC_RESOURCES.contains(&ext))
+                    })
+            }
+            Self::Java => {
+                matches!(
+                    extension,
+                    Some("java" | "kt" | "kts" | "gradle" | "properties")
+                ) || name == "pom.xml"
+            }
+            Self::Python => {
+                matches!(extension, Some("py" | "pyi" | "pyw"))
+                    || matches!(
+                        name.as_str(),
+                        "pyproject.toml"
+                            | "requirements.txt"
+                            | "pipfile"
+                            | "pipfile.lock"
+                            | "poetry.lock"
+                            | "uv.lock"
+                            | "setup.cfg"
+                    )
+            }
+            Self::Web => matches!(
+                extension,
+                Some(
+                    "js" | "jsx"
+                        | "mjs"
+                        | "cjs"
+                        | "ts"
+                        | "tsx"
+                        | "mts"
+                        | "cts"
+                        | "html"
+                        | "htm"
+                        | "css"
+                        | "scss"
+                        | "sass"
+                        | "less"
+                        | "vue"
+                        | "svelte"
+                        | "astro"
+                        | "json"
+                )
+            ),
+            Self::Rust => {
+                matches!(extension, Some("rs"))
+                    || matches!(name.as_str(), "cargo.toml" | "cargo.lock")
+            }
         }
     }
 }
@@ -319,6 +420,31 @@ struct Pair {
     right: Option<Scanned>,
 }
 
+fn apply_file_filter(map: &mut BTreeMap<String, Pair>, opts: &FolderOptions) {
+    if opts.file_filter == FileFilter::All {
+        return;
+    }
+    let mut included = HashSet::new();
+    for (key, pair) in map.iter() {
+        if ![&pair.left, &pair.right].into_iter().flatten().any(|side| {
+            side.error.is_some()
+                || (side.info.kind != EntryKind::Dir && opts.file_filter.matches(&side.name))
+        }) {
+            continue;
+        }
+        included.insert(key.clone());
+        // Preserve ancestors on both sides, including file/directory mismatches.
+        let mut path = pair.rel.as_str();
+        while let Some((parent, _)) = path.rsplit_once('/') {
+            if !included.insert(make_key(parent, opts.case_insensitive)) {
+                break;
+            }
+            path = parent;
+        }
+    }
+    map.retain(|key, _| included.contains(key));
+}
+
 fn same_mtime(a: &SideInfo, b: &SideInfo, tol: u64) -> bool {
     match (a.modified_ms, b.modified_ms) {
         (Some(x), Some(y)) => x.abs_diff(y) <= tol,
@@ -484,6 +610,8 @@ pub fn compare_folders(
             }
         }
     }
+
+    apply_file_filter(&mut map, opts);
 
     // Stage 3: quick verdicts, streamed in batches.
     let mut entries: Vec<FolderEntry> = Vec::with_capacity(map.len());

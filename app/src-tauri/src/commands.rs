@@ -13,7 +13,7 @@ use naran_core::Error;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
-use crate::cli::{self, OpenRequest};
+use crate::cli::{self, OpenRequest, RequestKind};
 use crate::settings::{self, Settings};
 
 /// Minimum spacing between `folder-progress` events.
@@ -277,18 +277,36 @@ pub fn cancel_job(state: State<'_, AppState>, job_id: u64) -> bool {
 }
 
 #[tauri::command]
+pub async fn open_folder_window(left: String, right: String) -> Result<(), Error> {
+    blocking(move || {
+        let req = cli::classify(left, right, &std::env::current_dir().unwrap_or_default());
+        if req.kind != RequestKind::Folder {
+            return Err(Error::Io {
+                path: PathBuf::from(req.left),
+                source: std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "expected two folders",
+                ),
+            });
+        }
+        crate::launch_folder(&req).map_err(|source| Error::Io {
+            path: PathBuf::from(req.left),
+            source,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn get_settings() -> Result<Settings, Error> {
     blocking(|| Ok(settings::load())).await
 }
 
 #[tauri::command]
-pub async fn set_settings(settings: Settings) -> Result<Settings, Error> {
-    blocking(move || {
-        let settings = settings.sanitized();
-        settings::save(&settings)?;
-        Ok(settings)
-    })
-    .await
+pub async fn set_settings(
+    patch: serde_json::Map<String, serde_json::Value>,
+) -> Result<Settings, Error> {
+    blocking(move || settings::update(patch)).await
 }
 
 #[cfg(test)]
