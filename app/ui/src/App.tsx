@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { hasForeignMod, isMod } from "./platform";
 import { api, events, guardWindowClose, inTauri } from "./ipc/api";
 import { dispatchFolderEvent } from "./folder/registry";
@@ -21,6 +21,7 @@ export function App() {
   const lang = useStore((s) => s.lang());
   const t = useStore((s) => s.t);
   const updating = useUpdateInProgress();
+  const initialTheme = useRef(theme);
 
   // Theme: follow the system unless overridden.
   useEffect(() => {
@@ -28,9 +29,14 @@ export function App() {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
   }, [theme, systemDark]);
   useEffect(() => {
+    if (initialTheme.current === theme) return;
+    initialTheme.current = theme;
     if (inTauri) {
       void import("@tauri-apps/api/window")
-        .then(({ getCurrentWindow }) => getCurrentWindow().setTheme(theme === "system" ? null : theme))
+        .then(async ({ getCurrentWindow }) => {
+          await getCurrentWindow().setTheme(theme === "system" ? null : theme);
+          if (theme === "system") useStore.getState().setSystemDark(window.matchMedia("(prefers-color-scheme: dark)").matches);
+        })
         .catch((error) => console.error("Could not apply the window theme", error));
     }
   }, [theme]);
@@ -54,9 +60,8 @@ export function App() {
     }
   }, [tabs, activeId, t]);
 
-  // Startup: settings, initial CLI request, forwarded requests, folder events, close guard.
+  // Startup: initial CLI request, forwarded requests, folder events, close guard.
   useEffect(() => {
-    const st = useStore.getState();
     const unlisten: Array<() => void> = [];
     let disposed = false;
     const keep = (p: Promise<() => void>) => p.then((u) => (disposed ? u() : void unlisten.push(u)));
@@ -64,7 +69,6 @@ export function App() {
     void (async () => {
       // A reloaded webview starts numbering its watch calls again: drop the old registrations.
       await api.clearFileWatches().catch(() => {});
-      await st.loadSettings();
       if (useStore.getState().settings.autoCheckUpdates) void startUpdateCheck(false);
       // The listener must be registered BEFORE taking the queued requests: the backend queues
       // requests until `take_initial_requests`, then emits events, so none can fall in between.

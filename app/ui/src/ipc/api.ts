@@ -29,6 +29,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 let watchSeq = 0;
 
 export const api = {
+  showReadyWindow: (dark: boolean) => call<void>("show_ready_window", { dark }),
   openFile: (path: string, encoding?: string) => call<FileContent>("open_file", { path, encoding }),
   saveFile: (
     path: string,
