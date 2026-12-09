@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use naran_core::folder::{self, CancelToken, FolderEvent, FolderOptions};
 use naran_core::io::{self, EolRun, FileContent, LineEnding};
-use naran_core::text_diff::{self, DiffStats};
+use naran_core::text_diff::{self, DiffOptions, DiffStats};
 use naran_core::Error;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
@@ -121,6 +121,10 @@ pub async fn save_file(
 pub struct CompareOptions {
     pub left_encoding: Option<String>,
     pub right_encoding: Option<String>,
+    /// Ignore whitespace / case / blank lines (`ignoreWhitespace`, `ignoreCase`,
+    /// `ignoreBlankLines`). Only the diff is affected, never the returned texts.
+    #[serde(flatten)]
+    pub diff: DiffOptions,
 }
 
 #[derive(Serialize)]
@@ -163,7 +167,7 @@ pub async fn open_compare(
                 identical,
             });
         }
-        let d = text_diff::diff_lines(&l.text, &r.text);
+        let d = text_diff::diff_lines_with(&l.text, &r.text, &opts.diff);
         Ok(CompareResult {
             left: l,
             right: r,
@@ -177,8 +181,13 @@ pub async fn open_compare(
 
 /// Re-diffs edited texts (used when switching view mode or pressing F5 after edits).
 #[tauri::command]
-pub async fn diff_text(left: String, right: String) -> Result<Vec<u32>, Error> {
-    blocking(move || Ok(text_diff::diff_lines_flat(&left, &right))).await
+pub async fn diff_text(
+    left: String,
+    right: String,
+    options: Option<DiffOptions>,
+) -> Result<Vec<u32>, Error> {
+    let options = options.unwrap_or_default();
+    blocking(move || Ok(text_diff::diff_lines_flat_with(&left, &right, &options))).await
 }
 
 /// Decides whether two paths are files, folders, or an invalid combination.
@@ -373,6 +382,16 @@ mod tests {
             Some("third".into())
         );
         assert!(state.take_queued().is_empty());
+    }
+
+    #[test]
+    fn compare_options_read_diff_flags_next_to_encodings() {
+        let json = r#"{"leftEncoding": "EUC-KR", "ignoreCase": true, "ignoreBlankLines": true}"#;
+        let o: CompareOptions = serde_json::from_str(json).unwrap();
+        assert_eq!(o.left_encoding.as_deref(), Some("EUC-KR"));
+        assert!(o.diff.ignore_case && o.diff.ignore_blank_lines && !o.diff.ignore_whitespace);
+        let none: CompareOptions = serde_json::from_str("{}").unwrap();
+        assert!(none.diff.is_default());
     }
 
     #[test]

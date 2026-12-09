@@ -1,12 +1,12 @@
 import { create } from "zustand";
 import { api, inTauri } from "./ipc/api";
-import type { OpenRequest, Settings, ViewMode } from "./ipc/types";
+import type { DiffOptions, OpenRequest, Settings, ViewMode } from "./ipc/types";
 import { resolveLang, translate, type Key, type Lang } from "./i18n";
 import { basename, errorMessage } from "./util";
 
 export type Tab =
   | { id: string; kind: "welcome"; left: string; right: string }
-  | { id: string; kind: "file"; left: string; right: string; dirty: boolean; mode: ViewMode }
+  | { id: string; kind: "file"; left: string; right: string; dirty: boolean; mode: ViewMode; options: DiffOptions }
   | { id: string; kind: "folder"; left: string; right: string };
 
 export interface Toast {
@@ -53,6 +53,11 @@ export function anySaving(): boolean {
 /** Per-tab "compare again" (F5 / Ctrl+R), registered by file and folder tabs. */
 export const recompareHandles = new Map<string, () => void>();
 
+/** Comparison options of new file tabs: the last choice, saved in the settings. */
+export function diffOptionsOf(s: Pick<Settings, "ignoreWhitespace" | "ignoreCase" | "ignoreBlankLines">): DiffOptions {
+  return { ignoreWhitespace: s.ignoreWhitespace, ignoreCase: s.ignoreCase, ignoreBlankLines: s.ignoreBlankLines };
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   theme: "system",
   language: "system",
@@ -65,6 +70,10 @@ export const DEFAULT_SETTINGS: Settings = {
   folderStatuses: [],
   folderFilesOnly: false,
   compareContents: true,
+  ignoreWhitespace: false,
+  ignoreCase: false,
+  ignoreBlankLines: false,
+  showWhitespace: false,
   autoCheckUpdates: true,
 };
 
@@ -88,6 +97,8 @@ interface State {
   activate(id: string): void;
   setDirty(id: string, dirty: boolean): void;
   setMode(id: string, mode: ViewMode): void;
+  /** Sets the comparison options of a file tab and remembers them for the next comparisons. */
+  setDiffOptions(id: string, options: DiffOptions): void;
   closeTab(id: string): Promise<boolean>;
   tryCloseAll(): Promise<boolean>;
   /** Saves every modified file tab. Resolves false if any save failed or was declined. */
@@ -183,6 +194,12 @@ export const useStore = create<State>((set, get) => ({
     void get().updateSettings({ fileViewMode: mode });
   },
 
+  setDiffOptions: (id, options) => {
+    if (!get().tabs.some((tab) => tab.id === id && tab.kind === "file")) return;
+    set((s) => ({ tabs: s.tabs.map((t) => (t.id === id && t.kind === "file" ? { ...t, options } : t)) }));
+    void get().updateSettings({ ...options });
+  },
+
   async closeTab(id) {
     if (get().dialog || savingAll || fileTabHandles.get(id)?.isSaving()) return false;
     const tab = get().tabs.find((t) => t.id === id);
@@ -246,7 +263,7 @@ export const useStore = create<State>((set, get) => ({
   openFileCompare(left, right, replaceId) {
     const existing = get().tabs.find((t) => t.kind === "file" && t.left === left && t.right === right);
     if (existing) return set({ activeId: existing.id });
-    const tab: Tab = { id: nextId(), kind: "file", left, right, dirty: false, mode: get().settings.fileViewMode };
+    const tab: Tab = { id: nextId(), kind: "file", left, right, dirty: false, mode: get().settings.fileViewMode, options: diffOptionsOf(get().settings) };
     set((s) => placeTab(s, tab, replaceId));
   },
   openFolderCompare(left, right, replaceId) {

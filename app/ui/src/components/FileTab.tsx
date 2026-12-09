@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { hasForeignMod, isMod } from "../platform";
 import { api } from "../ipc/api";
-import type { CompareResult, FileContent, LineEnding } from "../ipc/types";
+import type { CompareResult, DiffOptions, FileContent, LineEnding } from "../ipc/types";
+import { sameDiffOptions } from "../editor/diffOptions";
 import { CompareController, type CompareSnapshot, type CopyDir, type Mode } from "../editor/compareController";
 import { fileTabHandles, recompareHandles, useStore, type Tab } from "../store";
+import type { Key } from "../i18n";
 import { errorMessage, formatSize } from "../util";
 import { Minimap } from "./Minimap";
+import { OptionsMenu } from "./OptionsMenu";
 import styles from "./FileTab.module.css";
 
 type Props = { tab: Extract<Tab, { kind: "file" }>; active: boolean };
@@ -13,6 +16,12 @@ type Side = "left" | "right";
 
 const ENCODINGS = ["UTF-8", "UTF-16LE", "UTF-16BE", "EUC-KR", "windows-1252", "Shift_JIS", "GBK", "Big5"];
 const LINE_ENDINGS: Array<[LineEnding, string]> = [["crLf", "CRLF"], ["lf", "LF"], ["cr", "CR"]];
+
+const OPTION_ITEMS: Array<[keyof DiffOptions, Key, Key]> = [
+  ["ignoreWhitespace", "options.whitespace", "options.whitespaceTitle"],
+  ["ignoreCase", "options.case", "options.caseTitle"],
+  ["ignoreBlankLines", "options.blankLines", "options.blankLinesTitle"],
+];
 
 // CodeMirror's Accept copies from the right document; Reject copies from the left.
 const PHRASES = {
@@ -26,7 +35,7 @@ const PHRASES = {
 } as const;
 
 const EMPTY: CompareSnapshot = {
-  dirtyLeft: false, dirtyRight: false, chunkCount: 0, current: -1, line: 1, col: 1, layoutVersion: 0,
+  dirtyLeft: false, dirtyRight: false, chunkCount: 0, current: -1, line: 1, col: 1, layoutVersion: 0, rediffPending: false,
 };
 
 export function FileTab({ tab, active }: Props) {
@@ -35,7 +44,9 @@ export function FileTab({ tab, active }: Props) {
   const dark = useStore((s) => s.isDark());
   const fontSize = useStore((s) => s.settings.fontSize);
   const collapseMin = useStore((s) => s.settings.collapseMinLines);
-  const { setDirty, setMode: storeSetMode, toast, askConfirm, askDirty } = useStore.getState();
+  const showWhitespace = useStore((s) => s.settings.showWhitespace);
+  const updateSettings = useStore((s) => s.updateSettings);
+  const { setDirty, setMode: storeSetMode, setDiffOptions, toast, askConfirm, askDirty } = useStore.getState();
 
   const hostRef = useRef<HTMLDivElement>(null);
   const [ctrl, setCtrl] = useState<CompareController | null>(null);
@@ -47,7 +58,7 @@ export function FileTab({ tab, active }: Props) {
   /** Sides whose line ending was changed (saved even without text edits). */
   const [leMod, setLeMod] = useState({ left: false, right: false });
 
-  const built = useRef<{ left: string; right: string; hunks: number[] } | null>(null);
+  const built = useRef<{ left: string; right: string; hunks: number[]; options: DiffOptions } | null>(null);
   const encodings = useRef<{ leftEncoding?: string; rightEncoding?: string }>({});
   const snapRef = useRef(snap);
   const metaRef = useRef(meta);
@@ -76,8 +87,10 @@ export function FileTab({ tab, active }: Props) {
   const loadGen = useRef(0);
   const modeRef = useRef<Mode>(tab.mode);
   modeRef.current = tab.mode;
-  const settingsRef = useRef({ fontSize, collapseMin, dark, lang });
-  settingsRef.current = { fontSize, collapseMin, dark, lang };
+  const optionsRef = useRef<DiffOptions>(tab.options);
+  optionsRef.current = tab.options;
+  const settingsRef = useRef({ fontSize, collapseMin, dark, lang, showWhitespace });
+  settingsRef.current = { fontSize, collapseMin, dark, lang, showWhitespace };
 
   // --- Controller lifetime ------------------------------------------------------------------
   useEffect(() => {
@@ -87,6 +100,10 @@ export function FileTab({ tab, active }: Props) {
       fontSize: s.fontSize,
       collapseMinLines: s.collapseMin,
       dark: s.dark,
+      showWhitespace: s.showWhitespace,
+      onRediffFailed: () => toast(useStore.getState().t("options.rediffFailed"), "error"),
+      onStaleBlocked: () => toast(useStore.getState().t("options.rediffWait")),
+      rediff: (left, right, options) => api.diffText(left, right, options),
       phrases: PHRASES[s.lang],
       onChange: (snapshot) => {
         snapRef.current = snapshot;
@@ -108,7 +125,7 @@ export function FileTab({ tab, active }: Props) {
     setPhase("loading");
     ctrl.setLocked(true); // nothing typed while the new content is on its way would survive
     try {
-      const res = await api.openCompare(tab.left, tab.right, encodings.current);
+      const res = await api.openCompare(tab.left, tab.right, { ...encodings.current, ...optionsRef.current });
       if (gen !== loadGen.current) return; // superseded by a newer load, or the tab was closed
       updateLeMod({ left: false, right: false });
       if (res.left.isBinary || res.right.isBinary) {
@@ -119,8 +136,8 @@ export function FileTab({ tab, active }: Props) {
       }
       setBinary(null);
       updateMeta({ left: res.left, right: res.right });
-      built.current = { left: res.left.text, right: res.right.text, hunks: res.hunks };
-      ctrl.build(modeRef.current, res.left.text, res.right.text, res.hunks, true);
+      built.current = { left: res.left.text, right: res.right.text, hunks: res.hunks, options: optionsRef.current };
+      ctrl.build(modeRef.current, res.left.text, res.right.text, res.hunks, true, optionsRef.current);
       setPhase("ready");
       if (res.hunks.length > 0) ctrl.goTo(0);
     } catch (e) {
@@ -139,6 +156,9 @@ export function FileTab({ tab, active }: Props) {
   useEffect(() => {
     ctrl?.setAppearance(fontSize, dark, PHRASES[lang]);
   }, [ctrl, fontSize, dark, lang]);
+  useEffect(() => {
+    ctrl?.setShowWhitespace(showWhitespace);
+  }, [ctrl, showWhitespace, phase]);
   useEffect(() => {
     ctrl?.setCollapse(collapseMin);
   }, [ctrl, collapseMin]);
@@ -196,11 +216,12 @@ export function FileTab({ tab, active }: Props) {
                 if (fresh.isBinary) throw new Error(useStore.getState().t("file.binaryTitle"));
                 const current = c.getDocs();
                 const texts = { left: current.left.toString(), right: current.right.toString(), [side]: fresh.text };
-                const hunks = await api.diffText(texts.left, texts.right);
+                const options = optionsRef.current;
+                const hunks = await api.diffText(texts.left, texts.right, options);
                 const now = c.getDocs();
                 if (!now.left.eq(current.left) || !now.right.eq(current.right)) return false;
-                built.current = { ...texts, hunks };
-                c.build(modeRef.current, texts.left, texts.right, hunks, false);
+                built.current = { ...texts, hunks, options };
+                c.build(modeRef.current, texts.left, texts.right, hunks, false, options);
                 c.markSaved(side, c.getDocs()[side]);
                 const updated = metaRef.current && { ...metaRef.current, [side]: fresh };
                 if (updated) updateMeta(updated);
@@ -258,12 +279,15 @@ export function FileTab({ tab, active }: Props) {
           const docs = ctrl.getDocs();
           const texts = { left: docs.left.toString(), right: docs.right.toString() };
           const b = built.current;
+          const options = optionsRef.current;
           const hunks =
-            b && b.left === texts.left && b.right === texts.right ? b.hunks : await api.diffText(texts.left, texts.right);
+            b && b.left === texts.left && b.right === texts.right && sameDiffOptions(b.options, options)
+              ? b.hunks
+              : await api.diffText(texts.left, texts.right, options);
           const now = ctrl.getDocs();
           if (!now.left.eq(docs.left) || !now.right.eq(docs.right)) continue; // changed meanwhile
-          built.current = { ...texts, hunks };
-          ctrl.build(mode, texts.left, texts.right, hunks, false);
+          built.current = { ...texts, hunks, options };
+          ctrl.build(mode, texts.left, texts.right, hunks, false, options);
           ctrl.goTo(0);
           return true;
         }
@@ -288,6 +312,19 @@ export function FileTab({ tab, active }: Props) {
       modeRef.current = mode;
       storeSetMode(tab.id, mode);
     }
+  };
+
+  /** Toggles comparison options: only the diff is redone, the texts (and unsaved edits) are kept. */
+  const changeOptions = async (patch: Partial<DiffOptions>) => {
+    if (phase !== "ready" || busy.current || saving.current || useStore.getState().dialog) return;
+    // Rebuilding the views drops the undo history; ask rather than lose it silently.
+    if (ctrl?.hasHistory() && !(await askConfirm(t("options.historyLost")))) return;
+    if (phaseRef.current !== "ready" || busy.current || saving.current) return;
+    const previous = optionsRef.current;
+    const next = { ...previous, ...patch };
+    optionsRef.current = next;
+    setDiffOptions(tab.id, next);
+    if (!(await rebuild(modeRef.current))) setDiffOptions(tab.id, previous);
   };
 
   const recompare = useCallback(async () => {
@@ -360,6 +397,7 @@ export function FileTab({ tab, active }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, phase, ctrl]);
 
+  const activeOptions = OPTION_ITEMS.filter(([key]) => tab.options[key]);
   const markerVersion = snap.layoutVersion;
   const ready = phase === "ready";
   const dirtyAny = dirtyLeft || dirtyRight;
@@ -411,14 +449,31 @@ export function FileTab({ tab, active }: Props) {
           <button className={`btn ${tab.mode === "unified" ? "active" : ""}`} disabled={!ready} onClick={() => void setMode("unified")}>{t("toolbar.unified")}</button>
         </div>
         <span className="sep" />
+        <OptionsMenu
+          label={t("options.compare")}
+          title={t("options.compareTitle")}
+          disabled={!ready}
+          badge={activeOptions.length}
+          badgeSuffix={t("options.badgeSuffix")}
+          items={OPTION_ITEMS.map(([key, label, hint]) => ({ key, label: t(label), hint: t(hint), checked: tab.options[key] }))}
+          onToggle={(key) => void changeOptions({ [key]: !tab.options[key as keyof DiffOptions] })}
+        />
+        <OptionsMenu
+          label={t("options.display")}
+          title={t("options.displayTitle")}
+          disabled={!ready}
+          items={[{ key: "showWhitespace", label: t("options.showWhitespace"), hint: t("options.showWhitespaceTitle"), checked: showWhitespace }]}
+          onToggle={() => void updateSettings({ showWhitespace: !showWhitespace })}
+        />
+        <span className="sep" />
         <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.prev()} title={t("toolbar.prev")}>↑</button>
         <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.next()} title={t("toolbar.next")}>↓</button>
         <span className={styles.diffCount}>{ready ? diffText : ""}</span>
         <span className="sep" />
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => copy("ltr")} title={t("toolbar.copyRight")}>→</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => copy("rtl")} title={t("toolbar.copyLeft")}>←</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.copyAll("ltr")} title={t("toolbar.allRight")}>⇉</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.copyAll("rtl")} title={t("toolbar.allLeft")}>⇇</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("ltr")} title={t("toolbar.copyRight")}>→</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("rtl")} title={t("toolbar.copyLeft")}>←</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => ctrl?.copyAll("ltr")} title={t("toolbar.allRight")}>⇉</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => ctrl?.copyAll("rtl")} title={t("toolbar.allLeft")}>⇇</button>
         <span className="sep" />
         <button className="btn icon" disabled={!ready} onClick={() => ctrl?.undo()} title={t("toolbar.undo")}>↶</button>
         <button className="btn icon" disabled={!ready} onClick={() => ctrl?.redo()} title={t("toolbar.redo")}>↷</button>
@@ -463,6 +518,11 @@ export function FileTab({ tab, active }: Props) {
 
       <div className={styles.status}>
         <span>{t("status.cursor", { line: snap.line, col: snap.col })}</span>
+        {ready && activeOptions.length > 0 && (
+          <span title={t("options.compareTitle")}>
+            {t("options.active", { list: activeOptions.map(([, label]) => t(label)).join(", ") })}
+          </span>
+        )}
         <span>{ready ? (snap.chunkCount === 0 ? t("file.identical") : t("status.diffs", { n: snap.chunkCount })) : ""}</span>
         {tab.mode === "unified" && ready && <span className="muted">{t("file.unifiedNote")}</span>}
         <span className={styles.grow} />
