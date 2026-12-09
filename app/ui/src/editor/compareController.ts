@@ -10,8 +10,8 @@ import {
   EditorState,
   StateEffect,
   StateField,
+  type StateEffectType,
   Text,
-  Transaction,
   type ChangeSpec,
   type Extension,
 } from "@codemirror/state";
@@ -50,7 +50,7 @@ import {
   updateOriginalDoc,
 } from "@codemirror/merge";
 import { makeOverride } from "./hunks";
-import { diffConfigFor, type FullRediffConfig } from "./fullRediff";
+import { diffConfigFor, findSetChunks, landSplit, landUnified, staleGuard, type FullRediffConfig } from "./fullRediff";
 import { blankPads, needsAlign, type Pad } from "./alignment";
 import { NO_DIFF_OPTIONS, type DiffOptions } from "./diffOptions";
 
@@ -83,6 +83,8 @@ export interface ControllerOptions {
   collapseMinLines: number;
   dark: boolean;
   showWhitespace?: boolean;
+  /** A copy or accept was refused because the chunks are stale (a full re-diff is pending). */
+  onStaleBlocked?(): void;
   /** Full re-diff of the current texts (Rust). Without it, the JS diff is used. */
   rediff?(left: string, right: string, options: DiffOptions): Promise<number[]>;
   phrases: Record<string, string>;
@@ -176,6 +178,8 @@ export class CompareController {
   /** True while a deferred full re-diff is owed: chunks are only mapped, copy actions are off. */
   private stale = false;
   private rediffTimer: ReturnType<typeof setTimeout> | null = null;
+  private setChunksType: StateEffectType<readonly Chunk[]> | null = null;
+  private lastBlockedNotice = 0;
   private alignChunks: unknown = null;
   private alignHeight = 0;
   private diffOptions: DiffOptions = NO_DIFF_OPTIONS;
@@ -214,6 +218,7 @@ export class CompareController {
     this.override = override;
     const diffConfig = diffConfigFor(override, diffOptions);
     this.clearStale();
+    this.setChunksType = null;
     diffConfig.onStale = () => this.markStale();
     this.diffConf = diffConfig;
     this.diffOptions = diffOptions;
@@ -333,13 +338,16 @@ export class CompareController {
       this.whitespace.of(this.opts.showWhitespace ? highlightWhitespace() : []),
       this.phrases.of(EditorState.phrases.of(this.opts.phrases)),
       padField,
+      staleGuard(() => this.stale, () => this.notifyStaleBlocked()),
       EditorView.updateListener.of((u) => {
         if (this.building) return;
         // Padding-only transactions must not trigger another alignment pass.
         if (!u.docChanged && u.transactions.length > 0 && u.transactions.every((tr) => tr.effects.length > 0 && tr.effects.every((e) => e.is(setPads)))) return;
         const mv = this.mv;
+        if (mv && !this.setChunksType) this.setChunksType = findSetChunks(u, mv.chunks);
         if (
           mv &&
+          !this.stale &&
           this.diffOptions.ignoreBlankLines &&
           needsAlign({
             docChanged: u.docChanged,
@@ -391,37 +399,49 @@ export class CompareController {
     this.rediffTimer = null;
   }
 
-  /** Computes the full diff of the current texts and swaps it in once the user paused typing. */
+  private notifyStaleBlocked() {
+    const now = Date.now();
+    if (now - this.lastBlockedNotice < 1500) return;
+    this.lastBlockedNotice = now;
+    this.opts.onStaleBlocked?.();
+  }
+
+  private composing(): boolean {
+    return this.views().some((v) => v.composing);
+  }
+
+  /**
+   * Computes the full diff of the current texts and swaps it in once the user paused typing. The
+   * text is never touched (an edit-like trick would remap the undo history); only the chunks change.
+   */
   private async landRediff() {
     this.rediffTimer = null;
     const conf = this.diffConf;
     if (this.dead || this.building || !this.stale || !conf) return;
+    if (this.composing()) return void this.markStale(); // IME composition in progress
     const docs = this.getDocs();
     const options = this.diffOptions;
     let hunks: number[] | null = null;
     try {
       if (this.opts.rediff) hunks = await this.opts.rediff(docs.left.toString(), docs.right.toString(), options);
     } catch {
-      hunks = null; // fall back to the JS diff below
+      hunks = null; // fall back to the JS diff
     }
     if (this.dead || this.diffConf !== conf || !this.stale) return;
     const now = this.getDocs();
-    if (!now.left.eq(docs.left) || !now.right.eq(docs.right)) return void this.markStale(); // typed meanwhile
+    if (!now.left.eq(docs.left) || !now.right.eq(docs.right) || this.composing()) return void this.markStale();
     if (hunks) conf.override = makeOverride(docs.left.toString(), docs.right.toString(), hunks, options);
-    const view = this.mv?.b ?? this.uv;
-    if (view && view.state.doc.length > 0) {
-      // A same-text replacement makes MergeView recompute its chunks through the wrapped update.
-      conf.fullNow = true;
-      try {
-        view.dispatch({
-          changes: { from: 0, to: 1, insert: view.state.sliceDoc(0, 1) },
-          annotations: Transaction.addToHistory.of(false),
-        });
-      } finally {
-        conf.fullNow = false;
+    if (this.mv) {
+      if (!this.setChunksType) {
+        console.error("[naran] cannot land the full re-diff: MergeView's chunk effect was not seen");
+        return; // stay stale (copy stays off) rather than act on approximate chunks
       }
+      landSplit(this.mv, this.setChunksType, conf);
+    } else if (this.uv) {
+      landUnified(this.uv, conf);
     }
     this.clearStale();
+    this.scheduleAlign();
     this.emit(true);
   }
 
@@ -640,7 +660,7 @@ export class CompareController {
 
   /** Copies one difference block. `ltr` = left onto right, `rtl` = right onto left. */
   copyChunk(i: number, dir: CopyDir) {
-    if (this.stale) return;
+    if (this.stale) return void this.notifyStaleBlocked();
     const chunks = this.chunks();
     const c = chunks[i];
     if (!c) return;
@@ -663,7 +683,7 @@ export class CompareController {
   }
 
   copyAll(dir: CopyDir) {
-    if (this.stale) return;
+    if (this.stale) return void this.notifyStaleBlocked();
     if (this.mv) {
       const [src, dst] = dir === "ltr" ? [this.mv.a, this.mv.b] : [this.mv.b, this.mv.a];
       const specs: ChangeSpec[] = this.chunks().map((c) => this.copySpec(c, src, dst, dir));

@@ -144,7 +144,7 @@ describe("deferred full re-diff on big documents", () => {
     const conf = diffConfigFor(makeOverride("a\nb\nc", "a\nx\nc", [1, 2, 1, 2], o), o);
     const initial = Chunk.build(ta, tb, conf);
     const changes = ChangeSet.of({ from: 0, insert: "zz" }, tb.length);
-    const mapped = mapChunks(initial, changes, false);
+    const mapped = mapChunks(initial, changes, false, changes.apply(tb));
     expect([mapped[0].fromB, mapped[0].toB]).toEqual([initial[0].fromB + 2, initial[0].toB + 2]);
     expect([mapped[0].fromA, mapped[0].toA]).toEqual([initial[0].fromA, initial[0].toA]);
   });

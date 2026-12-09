@@ -101,6 +101,7 @@ export function FileTab({ tab, active }: Props) {
       collapseMinLines: s.collapseMin,
       dark: s.dark,
       showWhitespace: s.showWhitespace,
+      onStaleBlocked: () => toast(useStore.getState().t("options.rediffWait")),
       rediff: (left, right, options) => api.diffText(left, right, options),
       phrases: PHRASES[s.lang],
       onChange: (snapshot) => {

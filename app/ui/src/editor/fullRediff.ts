@@ -18,8 +18,17 @@
 // (`mapChunks`, always valid positions) and reports `onStale`; the controller then asks Rust
 // (Histogram) for the full diff after a short idle time and lands it with `fullNow`.
 
-import { type ChangeSet } from "@codemirror/state";
-import { Change, Chunk, type DiffConfig } from "@codemirror/merge";
+import {
+  Annotation,
+  ChangeSet,
+  EditorState,
+  Transaction,
+  type Extension,
+  type StateEffectType,
+  type Text,
+} from "@codemirror/state";
+import type { EditorView, ViewUpdate } from "@codemirror/view";
+import { Change, Chunk, getOriginalDoc, updateOriginalDoc, type DiffConfig, type MergeView } from "@codemirror/merge";
 import { NO_DIFF_OPTIONS, type DiffOptions } from "./diffOptions";
 
 export interface FullRediffConfig extends DiffConfig {
@@ -42,7 +51,7 @@ export const changesLineLengths = (o: DiffOptions) => o.ignoreWhitespace || o.ig
  * chunks keep their (mapped) extent with one coarse change, so every position stays valid until
  * the real diff lands.
  */
-export function mapChunks(chunks: readonly Chunk[], changes: ChangeSet, isA: boolean): Chunk[] {
+export function mapChunks(chunks: readonly Chunk[], changes: ChangeSet, isA: boolean, doc: Text): Chunk[] {
   const oldLen = changes.length;
   const newLen = changes.newLength;
   const edits: Array<[number, number]> = [];
@@ -56,8 +65,16 @@ export function mapChunks(chunks: readonly Chunk[], changes: ChangeSet, isA: boo
       const [dA, dB] = isA ? [delta, 0] : [0, delta];
       return new Chunk(c.changes, c.fromA + dA, c.toA + dA, c.fromB + dB, c.toB + dB, c.precise);
     }
-    const nf = mapPos(from, -1);
-    const nt = Math.max(nf, mapPos(to, 1));
+    // Widen to whole lines: the built-in accept/revert and the copy code assume chunk ends sit at
+    // line starts (or one past the document end), which an edit crossing a boundary can break.
+    const lineStart = (pos: number) => (pos > doc.length ? pos : doc.lineAt(pos).from);
+    const lineEndExclusive = (pos: number) => {
+      if (pos > doc.length) return pos;
+      const line = doc.lineAt(pos);
+      return line.from === pos ? pos : line.to + 1;
+    };
+    const nf = lineStart(mapPos(from, -1));
+    const nt = Math.max(nf, lineEndExclusive(mapPos(to, 1)));
     const [fromA, toA, fromB, toB] = isA ? [nf, nt, c.fromB, c.toB] : [c.fromA, c.toA, nf, nt];
     return new Chunk([new Change(0, toA - fromA, 0, toB - fromB)], fromA, toA, fromB, toB, false);
   });
@@ -81,7 +98,7 @@ export function installFullRediff() {
       if (conf?.fullRediff) {
         if (conf.fullNow || a.lines + b.lines <= SYNC_REDIFF_MAX_LINES) return Chunk.build(a as never, b as never, conf);
         conf.onStale?.();
-        return mapChunks(chunks, changes, name === "updateA");
+        return mapChunks(chunks, changes, name === "updateA", (name === "updateA" ? a : b) as unknown as Text);
       }
       return (stock[name] as (...args: unknown[]) => readonly Chunk[]).call(Chunk, chunks, a, b, changes, conf);
     };
@@ -95,4 +112,59 @@ export function diffConfigFor(override: NonNullable<DiffConfig["override"]>, opt
   const conf: FullRediffConfig = { override };
   if (changesLineLengths(options)) conf.fullRediff = true;
   return conf;
+}
+
+/** Marks the transactions that only swap in the recomputed chunks (no text change), for other listeners. */
+export const rediffLanding = Annotation.define<boolean>();
+
+const noHistory = [Transaction.addToHistory.of(false), rediffLanding.of(true)];
+
+/**
+ * The state effect `MergeView` uses to hand chunks to its two editors is not exported. It is
+ * recognized instead on the first update after an edit: the effect whose value is the view's own
+ * `chunks` array. Returns its type, or null when the update carries none.
+ */
+export function findSetChunks(update: ViewUpdate, chunks: readonly Chunk[]): StateEffectType<readonly Chunk[]> | null {
+  for (const tr of update.transactions) {
+    for (const e of tr.effects) {
+      if (e.value === chunks) return (e as unknown as { type: StateEffectType<readonly Chunk[]> }).type;
+    }
+  }
+  return null;
+}
+
+/** Split view: replaces the chunks by a fresh diff of the current documents, without touching the text. */
+export function landSplit(mv: MergeView, setChunks: StateEffectType<readonly Chunk[]>, conf: DiffConfig) {
+  const chunks = Chunk.build(mv.a.state.doc, mv.b.state.doc, conf);
+  mv.chunks = chunks;
+  mv.a.dispatch({ effects: setChunks.of(chunks), annotations: noHistory });
+  mv.b.dispatch({ effects: setChunks.of(chunks), annotations: noHistory });
+}
+
+/** Unified view: an empty change of the original document makes its chunk field rebuild through the wrapped update. */
+export function landUnified(uv: EditorView, conf: FullRediffConfig) {
+  const orig = getOriginalDoc(uv.state);
+  conf.fullNow = true;
+  try {
+    uv.dispatch({
+      effects: updateOriginalDoc.of({ doc: orig, changes: ChangeSet.empty(orig.length) }),
+      annotations: noHistory,
+    });
+  } finally {
+    conf.fullNow = false;
+  }
+}
+
+/**
+ * Blocks accepting / reverting a chunk (the built-in unified buttons) while the chunks are stale:
+ * their ranges only approximate the texts until the full diff lands.
+ */
+export function staleGuard(isStale: () => boolean, onBlocked: () => void): Extension {
+  return EditorState.transactionFilter.of((tr) => {
+    if (isStale() && (tr.isUserEvent("accept") || tr.isUserEvent("revert"))) {
+      onBlocked();
+      return [];
+    }
+    return tr;
+  });
 }
