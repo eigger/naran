@@ -127,9 +127,12 @@ pub fn decode_bytes_hinted(bytes: &[u8], korean: bool) -> FileContent {
         return decode_with(bytes, UTF_8, 0, false);
     }
     let sample = &bytes[..bytes.len().min(DETECT_SAMPLE_BYTES)];
-    let mut det = chardetng::EncodingDetector::new();
+    let mut det = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Allow);
     det.feed(sample, sample.len() == bytes.len());
-    let guess = det.guess(korean.then_some(&b"kr"[..]), true);
+    let guess = det.guess(
+        korean.then_some(&b"kr"[..]),
+        chardetng::Utf8Detection::Allow,
+    );
     decode_with(bytes, guess, 0, false)
 }
 
