@@ -384,7 +384,10 @@ mod tests {
     #[test]
     fn default_options_match_plain_diff() {
         let (a, b) = ("one\ntwo\nthree\n", "one\nTWO\n\nthree\n");
-        assert_eq!(diff_lines_with(a, b, &DiffOptions::default()), diff_lines(a, b));
+        assert_eq!(
+            diff_lines_with(a, b, &DiffOptions::default()),
+            diff_lines(a, b)
+        );
         assert!(DiffOptions::default().is_default());
         assert!(!opts(false, true, false).is_default());
     }
@@ -476,7 +479,10 @@ mod tests {
         assert!(flat("x\r\n\r\ny\r\n", "x\r\ny\r\n", &opts(false, false, true)).is_empty());
         assert!(flat("x\r\n\r\ny\r\n", "X\ny\n", &opts(true, true, true)).is_empty());
         // A real change is still found with CRLF and every option on.
-        assert_eq!(flat("x\r\n\r\ny\r\n", "x\n\nz\n", &opts(true, true, true)), vec![2, 3, 2, 3]);
+        assert_eq!(
+            flat("x\r\n\r\ny\r\n", "x\n\nz\n", &opts(true, true, true)),
+            vec![2, 3, 2, 3]
+        );
     }
 
     #[test]
