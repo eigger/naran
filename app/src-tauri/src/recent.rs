@@ -504,6 +504,9 @@ mod tests {
         let here = dir.path().to_string_lossy().into_owned();
         let gone = dir.path().join("nope").to_string_lossy().into_owned();
         // Duplicates are answered consistently from a single check.
-        assert_eq!(existing(vec![here.clone(), gone, here]), [true, false, true]);
+        assert_eq!(
+            existing(vec![here.clone(), gone, here]),
+            [true, false, true]
+        );
     }
 }
