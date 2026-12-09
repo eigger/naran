@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NO_DIFF_OPTIONS } from "./editor/diffOptions";
 import { diffOptionsOf, fileTabHandles, useStore, type Tab } from "./store";
 
@@ -13,6 +13,41 @@ afterEach(() => {
 });
 
 describe("save and close", () => {
+  it("offers only discard and cancel when a dirty tab has no save handle", async () => {
+    const tab = fileTab("failed");
+    useStore.setState({ tabs: [tab] });
+    const close = useStore.getState().closeTab(tab.id);
+    const dialog = useStore.getState().dialog;
+    if (dialog?.kind !== "dirty") throw new Error("missing close confirmation");
+    expect(dialog.saveLabel).toBeNull();
+    dialog.resolve("cancel");
+    await expect(close).resolves.toBe(false);
+    expect(useStore.getState().tabs).toEqual([tab]);
+
+    const discard = useStore.getState().closeTab(tab.id);
+    const next = useStore.getState().dialog;
+    if (next?.kind !== "dirty") throw new Error("missing close confirmation");
+    next.resolve("discard");
+    await expect(discard).resolves.toBe(true);
+    expect(useStore.getState().tabs.some((item) => item.id === tab.id)).toBe(false);
+  });
+
+  it("saves healthy tabs even when a dirty tab has no save handle", async () => {
+    const failed = fileTab("failed");
+    const healthy = fileTab("healthy");
+    useStore.setState({ tabs: [failed, healthy] });
+    const save = vi.fn(async () => {
+      useStore.getState().setDirty(healthy.id, false);
+      return true;
+    });
+    fileTabHandles.set(healthy.id, {
+      save,
+      isDirty: () => useStore.getState().tabs.some((tab) => tab.id === healthy.id && tab.kind === "file" && tab.dirty),
+      isSaving: () => false,
+    });
+    expect(await useStore.getState().saveAll()).toBe(false);
+    expect(save).toHaveBeenCalledOnce();
+  });
   it("leaves a pending conflict decision in place when another dialog or close is requested", async () => {
     const store = useStore.getState();
     const choice = store.askDirty({ body: "Conflict", saveLabel: "Overwrite", discardLabel: "Reload" });

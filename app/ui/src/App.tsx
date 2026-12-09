@@ -7,6 +7,7 @@ import { TabBar } from "./components/TabBar";
 import { Welcome } from "./components/Welcome";
 import { FileTab } from "./components/FileTab";
 import { FolderTab } from "./components/FolderTab";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { DialogHost, Toasts } from "./components/Dialogs";
 import styles from "./App.module.css";
 import { startUpdateCheck, UpdateOverlay, useUpdateInProgress } from "./components/UpdateSettings";
@@ -126,8 +127,8 @@ export function App() {
           {tabs.map((tab) => (
             <section key={tab.id} className={styles.pane} hidden={tab.id !== activeId}>
               {tab.kind === "welcome" && tab.id === activeId && <Welcome tab={tab} />}
-              {tab.kind === "file" && <FileTab tab={tab} active={tab.id === activeId} />}
-              {tab.kind === "folder" && <FolderTab tab={tab} />}
+              {tab.kind === "file" && <ErrorBoundary tabId={tab.id}><FileTab tab={tab} active={tab.id === activeId} /></ErrorBoundary>}
+              {tab.kind === "folder" && <ErrorBoundary tabId={tab.id}><FolderTab tab={tab} /></ErrorBoundary>}
             </section>
           ))}
         </main>

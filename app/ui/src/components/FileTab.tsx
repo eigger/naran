@@ -336,9 +336,12 @@ export function FileTab({ tab, active }: Props) {
   useEffect(() => {
     fileTabHandles.set(tab.id, { save: () => saveRef.current(), isSaving: () => saving.current, isDirty });
     return () => {
+      // Preserve the latest dirty status if an error unmounts this editor before its
+      // normal dirty-state effect runs. The editor's unsaved text cannot be recovered.
+      setDirty(tab.id, isDirty());
       fileTabHandles.delete(tab.id);
     };
-  }, [tab.id, isDirty]);
+  }, [tab.id, isDirty, setDirty]);
 
   // --- External changes (file watching) -----------------------------------------------------
   const otherSide = (side: Side): Side => (side === "left" ? "right" : "left");
