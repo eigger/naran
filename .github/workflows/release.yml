@@ -256,7 +256,6 @@ jobs:
   # preview failure never blocks Windows updates.
   latest-json:
     needs: [verify, release, macos, linux]
-    if: ${{ always() && needs.verify.result == 'success' && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

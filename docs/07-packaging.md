@@ -135,7 +135,7 @@ winget 등록은 선택 사항입니다. 자체 서명 인증서로는 winget �
 
 ### latest.json 플랫폼 키
 
-`latest.json`은 Windows 작업이 성공하면 게시하며, 미리 보기 플랫폼(macOS, Linux)은 해당 작업이 성공했을 때만 포함합니다. Windows 설치 파일 이름은 `Naran-Setup-X.Y.Z-x64.exe`입니다.
+`latest.json`은 세 플랫폼(Windows, macOS, Linux) 작업이 모두 성공했을 때만 게시합니다. 하나라도 실패하면 이전 `latest.json`이 그대로 남아 모든 플랫폼이 같은 버전을 유지하고, 일시적인 실패는 실패한 작업만 다시 실행하면 되고, 코드 수정이 필요하면 새 버전으로 릴리스합니다. Windows 설치 파일 이름은 `Naran-Setup-X.Y.Z-x64.exe`입니다.
 
 | 키 | 가리키는 파일 |
 |---|---|

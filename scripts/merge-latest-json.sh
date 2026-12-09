@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # Merge the Windows latest.json with the macOS/Linux platform fragments into one latest.json.
 # Usage: scripts/merge-latest-json.sh <version> <windows-latest.json> <output> <fragment.json>...
-# Missing fragment files are skipped with a ::warning:: (preview platforms must not block Windows).
+# Every fragment must exist: latest.json is published only when all platforms built.
 # The Windows entry is taken over unchanged. jq writes BOM-less UTF-8 (the updater cannot parse a BOM).
 set -euo pipefail
 
 ver="${1:?version}"; win="${2:?windows latest.json}"; out="${3:?output}"; shift 3
-# Fragments of platforms whose job failed are absent: skip them with a warning annotation.
 frags=()
 for f in "$@"; do
-  if [ -f "$f" ]; then frags+=("$f"); else echo "::warning::No latest.json entry for $(basename "$(dirname "$f")"): its build did not succeed, so it is left out."; fi
+  if [ -f "$f" ]; then frags+=("$f"); else echo "Missing platform fragment: $f" >&2; exit 1; fi
 done
 
 [ "$(jq -r .version "$win")" = "$ver" ] || { echo "Windows latest.json version differs from $ver." >&2; exit 1; }
