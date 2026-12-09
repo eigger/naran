@@ -28,32 +28,10 @@ export function exceedsSyntaxLimit(...sizes: SyntaxSize[]): boolean {
 }
 
 /** Interpreter name in a shebang -> language name known to language-data. */
-const SHEBANG_ALIASES: Record<string, string> = {
-  sh: "Shell",
-  bash: "Shell",
-  zsh: "Shell",
-  dash: "Shell",
-  ksh: "Shell",
-  node: "JavaScript",
-  deno: "TypeScript",
-  bun: "JavaScript",
-  python: "Python",
-  ruby: "Ruby",
-  perl: "Perl",
-  php: "PHP",
-  lua: "Lua",
-  pwsh: "PowerShell",
-  powershell: "PowerShell",
-};
+const SHEBANG_ALIASES = new Map<string, string>([["sh", "Shell"], ["bash", "Shell"], ["zsh", "Shell"], ["dash", "Shell"], ["ksh", "Shell"], ["node", "JavaScript"], ["deno", "TypeScript"], ["bun", "JavaScript"], ["python", "Python"], ["ruby", "Ruby"], ["perl", "Perl"], ["php", "PHP"], ["lua", "Lua"], ["pwsh", "PowerShell"], ["powershell", "PowerShell"]]);
 
 /** Windows and tooling formats that language-data does not map: lowercase extension or file name -> language name. */
-const EXTRA_MATCHES: Record<string, string> = {
-  csproj: "XML", vbproj: "XML", fsproj: "XML", vcxproj: "XML", props: "XML", targets: "XML", xaml: "XML",
-  config: "XML", resx: "XML", manifest: "XML", nuspec: "XML", plist: "XML", wxs: "XML",
-  reg: "Properties files", gitignore: "Properties files", gitattributes: "Properties files",
-  editorconfig: "Properties files", gitmodules: "Properties files",
-  dockerfile: "Dockerfile", makefile: "Shell", gnumakefile: "Shell", mk: "Shell",
-};
+const EXTRA_MATCHES = new Map<string, string>([["csproj", "XML"], ["vbproj", "XML"], ["fsproj", "XML"], ["vcxproj", "XML"], ["props", "XML"], ["targets", "XML"], ["xaml", "XML"], ["config", "XML"], ["resx", "XML"], ["manifest", "XML"], ["nuspec", "XML"], ["plist", "XML"], ["wxs", "XML"], ["reg", "Properties files"], ["gitignore", "Properties files"], ["gitattributes", "Properties files"], ["editorconfig", "Properties files"], ["gitmodules", "Properties files"], ["dockerfile", "Dockerfile"], ["makefile", "Shell"], ["gnumakefile", "Shell"], ["mk", "Shell"]]);
 
 const baseName = (p: string) => p.slice(Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) + 1).replace(/\.exe$/i, "");
 
@@ -73,9 +51,9 @@ export function shebangInterpreter(firstLine: string): string | null {
 
 /** Key into EXTRA_MATCHES for a lowercase file name (whole name first, then extension). */
 function extraKey(lower: string): string | null {
-  if (lower in EXTRA_MATCHES) return lower;
+  if (EXTRA_MATCHES.has(lower)) return lower;
   const ext = lower.slice(lower.lastIndexOf(".") + 1);
-  return ext in EXTRA_MATCHES ? ext : null;
+  return EXTRA_MATCHES.has(ext) ? ext : null;
 }
 
 /** Status bar label: the language name, plus the file kind when it is only approximated ("Makefile (Shell)"). */
@@ -103,11 +81,11 @@ export function detectLanguage(
   const byName = LanguageDescription.matchFilename(available, name) ?? LanguageDescription.matchFilename(available, lower);
   if (byName) return byName;
   const key = extraKey(lower);
-  const extra = key ? EXTRA_MATCHES[key] : undefined;
+  const extra = key ? EXTRA_MATCHES.get(key) : undefined;
   const byExtra = extra ? LanguageDescription.matchLanguageName(available, extra, false) : null;
   if (byExtra) return byExtra;
   const interpreter = shebangInterpreter(firstLine);
-  const alias = interpreter ? SHEBANG_ALIASES[interpreter] : undefined;
+  const alias = interpreter ? SHEBANG_ALIASES.get(interpreter) : undefined;
   return alias ? (LanguageDescription.matchLanguageName(available, alias, false) ?? null) : null;
 }
 

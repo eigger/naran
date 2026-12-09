@@ -50,6 +50,16 @@ describe("language detection", () => {
     expect(name("main.rs", "#!/bin/bash")).toBe("Rust");
   });
 
+  it("is not fooled by names that exist on Object.prototype", () => {
+    for (const n of ["constructor", "x.constructor", "__proto__", "toString", "a.hasOwnProperty", "valueOf"]) {
+      expect(() => detectLanguage(n)).not.toThrow();
+      expect(name(n)).toBeNull();
+    }
+    expect(() => detectLanguage("tool", "#!/usr/bin/env constructor")).not.toThrow();
+    expect(name("tool", "#!/usr/bin/env constructor")).toBeNull();
+    expect(name("tool", "#!/usr/bin/env __proto__")).toBeNull();
+  });
+
   it("labels approximated formats with the file kind", () => {
     expect(languageLabel("src/Makefile", detectLanguage("Makefile")!)).toBe("Makefile (Shell)");
     expect(languageLabel("App.csproj", detectLanguage("App.csproj")!)).toBe(".csproj (XML)");

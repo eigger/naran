@@ -206,16 +206,26 @@ export function FileTab({ tab, active }: Props) {
     if (!ctrl || phase !== "ready") return;
     let stale = false;
     const first = (text = "") => text.slice(0, Math.max(0, text.indexOf("\n")) || 200).slice(0, 200);
-    const descL = detectLanguage(tab.left, first(built.current?.left));
-    const descR = detectLanguage(tab.right, first(built.current?.right));
     setLangName(null);
-    void Promise.all([descL && loadLanguage(descL), descR && loadLanguage(descR)]).then(([l, r]) => {
-      if (stale) return;
-      ctrl.setLanguages(l || null, r || null);
-      const nameL = l && descL ? languageLabel(tab.left, descL) : null;
-      const nameR = r && descR ? languageLabel(tab.right, descR) : null;
-      setLangName(nameL && nameR && nameL !== nameR ? `${nameL} ↔ ${nameR}` : nameR || nameL);
-    });
+    // Highlighting is cosmetic: whatever goes wrong here must leave plain text, never an error.
+    const plain = () => {
+      if (!stale) ctrl.setLanguages(null, null);
+    };
+    try {
+      const descL = detectLanguage(tab.left, first(built.current?.left));
+      const descR = detectLanguage(tab.right, first(built.current?.right));
+      void Promise.all([descL && loadLanguage(descL), descR && loadLanguage(descR)])
+        .then(([l, r]) => {
+          if (stale) return;
+          ctrl.setLanguages(l || null, r || null);
+          const nameL = l && descL ? languageLabel(tab.left, descL) : null;
+          const nameR = r && descR ? languageLabel(tab.right, descR) : null;
+          setLangName(nameL && nameR && nameL !== nameR ? `${nameL} ↔ ${nameR}` : nameR || nameL);
+        })
+        .catch(plain);
+    } catch {
+      plain();
+    }
     return () => {
       stale = true;
     };
