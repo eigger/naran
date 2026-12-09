@@ -13,13 +13,16 @@ use tauri::{Emitter, Manager};
 const FOLDER_WINDOW_FLAG: &str = "--folder-window";
 
 fn launch_folder(req: &cli::OpenRequest) -> std::io::Result<()> {
-    use std::os::windows::process::CommandExt;
+    let mut command = std::process::Command::new(std::env::current_exe()?);
+    command.args(["compare", &req.left, &req.right, FOLDER_WINDOW_FLAG]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
 
-    const CREATE_NO_WINDOW: u32 = 0x08000000;
-    std::process::Command::new(std::env::current_exe()?)
-        .args(["compare", &req.left, &req.right, FOLDER_WINDOW_FLAG])
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()?;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command.spawn()?;
     Ok(())
 }
 
@@ -67,6 +70,37 @@ fn main() {
                 let _ = w.set_focus();
             }
         }));
+    }
+    // The default macOS menu binds Cmd+W (Close Window) and others before the webview sees the
+    // key. Keep only app/edit/window basics so the UI can use those shortcuts for tabs.
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.menu(|handle| {
+            use tauri::menu::{MenuBuilder, SubmenuBuilder};
+
+            let app_menu = SubmenuBuilder::new(handle, "Naran")
+                .about(None)
+                .separator()
+                .hide()
+                .hide_others()
+                .show_all()
+                .separator()
+                .quit()
+                .build()?;
+            let edit_menu = SubmenuBuilder::new(handle, "Edit")
+                .undo()
+                .redo()
+                .separator()
+                .cut()
+                .copy()
+                .paste()
+                .select_all()
+                .build()?;
+            let window_menu = SubmenuBuilder::new(handle, "Window").minimize().build()?;
+            MenuBuilder::new(handle)
+                .items(&[&app_menu, &edit_menu, &window_menu])
+                .build()
+        });
     }
     builder
         .plugin(tauri_plugin_dialog::init())

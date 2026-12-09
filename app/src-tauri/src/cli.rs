@@ -81,7 +81,13 @@ pub fn classify(left: impl AsRef<OsStr>, right: impl AsRef<OsStr>, cwd: &Path) -
 /// quote. Windows paths cannot contain `"`, so every quote inside an argument is such an
 /// artifact: the text is split at the quotes, and a piece that was followed by a quote regains
 /// the backslash that was swallowed (`C:\a b` -> `C:\a b\`, harmless for folders).
+///
+/// Only applied on Windows: on other systems `"` is a legal file name character and arguments
+/// arrive exactly as the user wrote them.
 fn split_quote_artifacts(arg: &OsStr) -> Vec<OsString> {
+    if !cfg!(windows) {
+        return vec![arg.to_os_string()];
+    }
     let Some(text) = arg.to_str().filter(|t| t.contains('"')) else {
         return vec![arg.to_os_string()];
     };
@@ -132,6 +138,7 @@ mod tests {
         v.iter().map(|s| s.to_string()).collect()
     }
 
+    #[cfg(windows)]
     fn pieces(arg: &str) -> Vec<String> {
         split_quote_artifacts(OsStr::new(arg))
             .into_iter()
@@ -173,6 +180,7 @@ mod tests {
         assert!(parse_args(&args(&["naran", "--wait"]), Path::new(".")).is_empty());
     }
 
+    #[cfg(windows)]
     #[test]
     fn strips_stray_quote_from_trailing_backslash() {
         let dir = tempfile::tempdir().unwrap();
@@ -181,11 +189,13 @@ mod tests {
         assert_eq!(req[0].kind, RequestKind::Folder);
     }
 
+    #[cfg(windows)]
     #[test]
     fn plain_arguments_are_untouched() {
         assert_eq!(pieces(r"C:\a b\c.txt"), vec![r"C:\a b\c.txt"]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn splits_two_paths_merged_by_trailing_backslash_quote() {
         // `naran "C:\a b\" "D:\c"` reaches the process as a single argument.
@@ -196,6 +206,7 @@ mod tests {
         assert_eq!(pieces("C:\\dir\\\""), vec![r"C:\dir\"]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn merged_argument_becomes_one_folder_request() {
         let dir = tempfile::tempdir().unwrap();
@@ -211,10 +222,29 @@ mod tests {
         assert!(reqs[0].right.ends_with('c'));
     }
 
+    #[cfg(windows)]
     #[test]
     fn non_unicode_arguments_do_not_panic() {
         use std::os::windows::ffi::OsStringExt;
         let bad = OsString::from_wide(&[0x61, 0xD800, 0x62]);
+        let reqs = parse_args(&[OsString::from("naran"), bad], Path::new("."));
+        assert_eq!(reqs.len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quotes_are_kept_on_unix() {
+        assert_eq!(
+            split_quote_artifacts(OsStr::new("a\"b c")),
+            vec![OsString::from("a\"b c")]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_unicode_arguments_do_not_panic_on_unix() {
+        use std::os::unix::ffi::OsStringExt;
+        let bad = OsString::from_vec(vec![0x61, 0xFF, 0x62]);
         let reqs = parse_args(&[OsString::from("naran"), bad], Path::new("."));
         assert_eq!(reqs.len(), 1);
     }

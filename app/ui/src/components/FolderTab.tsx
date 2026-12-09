@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { formatShortcuts, hasForeignMod, isMod } from "../platform";
 import filterPresets from "../../../../crates/naran-core/src/filter-presets.json";
 import { api } from "../ipc/api";
 import { findDifferenceRow, FOLDER_DIFFERENCES, FOLDER_STATUSES, FolderModel, isFileResult, type FolderRow } from "../folder/model";
@@ -156,9 +157,10 @@ export function FolderTab({ tab }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const { activeId, dialog } = useStore.getState();
-      if (activeId !== tab.id || dialog || updating || e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || e.metaKey) return;
+      if (activeId !== tab.id || dialog || updating || e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || hasForeignMod(e)) return;
       const key = e.key.toLowerCase();
-      if (!e.ctrlKey && (key === "arrowup" || key === "arrowdown")) {
+      const mod = isMod(e);
+      if (!mod && (key === "arrowup" || key === "arrowdown")) {
         const target = e.target;
         if (target instanceof HTMLElement && (target.matches("input:not([type=checkbox]), select, textarea") || target.isContentEditable)) return;
         if (rows.length === 0) return;
@@ -166,12 +168,12 @@ export function FolderTab({ tab }: Props) {
         const current = rows.findIndex((row) => row.node.path === selected);
         const next = current < 0 ? 0 : current + (key === "arrowdown" ? 1 : -1);
         selectRow(Math.max(0, Math.min(rows.length - 1, next)));
-      } else if (e.ctrlKey && key === "f") {
+      } else if (mod && key === "f") {
         searchRef.current?.focus();
         searchRef.current?.select();
-      } else if ((e.ctrlKey && key === "n") || (!e.ctrlKey && key === "f8")) {
+      } else if ((mod && key === "n") || (!mod && key === "f8")) {
         moveDifference(1);
-      } else if ((e.ctrlKey && key === "p") || (!e.ctrlKey && key === "f7")) {
+      } else if ((mod && key === "p") || (!mod && key === "f7")) {
         moveDifference(-1);
       } else return;
       e.preventDefault();
@@ -245,7 +247,7 @@ export function FolderTab({ tab }: Props) {
             }
           }} />
         <button className="btn" onClick={() => applyPatterns(draftPatterns)}>{t("folder.applyPatterns")}</button>
-        <input ref={searchRef} className={`input ${styles.search}`} aria-label={searchLabel} title={`${searchLabel} (Ctrl+F)`} placeholder={searchLabel} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input ref={searchRef} className={`input ${styles.search}`} aria-label={searchLabel} title={formatShortcuts(`${searchLabel} (Ctrl+F)`)} placeholder={searchLabel} value={query} onChange={(e) => setQuery(e.target.value)} />
         <button className="btn icon" onClick={() => moveDifference(-1)} aria-label={t("toolbar.prev")} title={t("toolbar.prev")}>↑</button>
         <button className="btn icon" onClick={() => moveDifference(1)} aria-label={t("toolbar.next")} title={t("toolbar.next")}>↓</button>
         <label className={styles.check} title={t("folder.verifyContents.tip")}>

@@ -1,3 +1,4 @@
+import { formatShortcuts } from "./platform";
 // Minimal dictionary based i18n. Korean is the primary language; English follows.
 
 export type Lang = "ko" | "en";
@@ -286,5 +287,5 @@ export function resolveLang(pref: "system" | "ko" | "en", systemLang: string = n
 export function translate(lang: Lang, key: Key, params?: Record<string, string | number>): string {
   let s: string = dicts[lang][key] ?? key;
   if (params) for (const [k, v] of Object.entries(params)) s = s.split(`{${k}}`).join(String(v));
-  return s;
+  return formatShortcuts(s);
 }

@@ -1,4 +1,5 @@
 import { useStore, tabTitle } from "../store";
+import { formatShortcuts } from "../platform";
 import styles from "./TabBar.module.css";
 
 export function TabBar() {
@@ -41,7 +42,7 @@ export function TabBar() {
           </div>
         );
       })}
-      <button className={`btn icon ${styles.add}`} onClick={() => newTab()} title={`${t("tab.new")} (Ctrl+T)`}>
+      <button className={`btn icon ${styles.add}`} onClick={() => newTab()} title={formatShortcuts(`${t("tab.new")} (Ctrl+T)`)}>
         +
       </button>
       <div className={styles.spacer} />

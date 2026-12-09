@@ -228,12 +228,38 @@ impl Settings {
     }
 }
 
-/// `%APPDATA%\Naran`, falling back to the temp folder if APPDATA is missing.
+/// Per-user data folder: `%APPDATA%\Naran` on Windows, `~/Library/Application Support/Naran` on
+/// macOS, `$XDG_CONFIG_HOME/naran` (else `~/.config/naran`) elsewhere. Falls back to the temp
+/// folder if the base variable is missing.
 pub fn data_dir() -> PathBuf {
-    std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("Naran")
+    #[cfg(windows)]
+    {
+        std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("Naran")
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::env::var_os("HOME")
+            .filter(|h| !h.is_empty())
+            .map(|h| PathBuf::from(h).join("Library").join("Application Support"))
+            .unwrap_or_else(std::env::temp_dir)
+            .join("Naran")
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .filter(|h| !h.is_empty())
+                    .map(|h| PathBuf::from(h).join(".config"))
+            })
+            .unwrap_or_else(std::env::temp_dir)
+            .join("naran")
+    }
 }
 
 fn settings_path() -> PathBuf {
@@ -265,7 +291,6 @@ fn update_at(path: &Path, patch: Map<String, Value>) -> Result<Settings, Error> 
 }
 
 fn lock_settings(path: &Path) -> Result<std::fs::File, Error> {
-    use std::os::windows::fs::OpenOptionsExt;
     use std::time::{Duration, Instant};
 
     let lock_path = path.with_file_name("settings.lock");
@@ -276,24 +301,40 @@ fn lock_settings(path: &Path) -> Result<std::fs::File, Error> {
         })?;
     }
     // A separate file keeps the lock valid while settings.json is atomically replaced.
-    const ERROR_SHARING_VIOLATION: i32 = 32;
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut options = std::fs::OpenOptions::new();
-    options
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .share_mode(0);
+    options.write(true).create(true).truncate(false);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        options.share_mode(0);
+    }
     loop {
-        match options.open(&lock_path) {
+        #[cfg(windows)]
+        let attempt = {
+            const ERROR_SHARING_VIOLATION: i32 = 32;
+            options
+                .open(&lock_path)
+                .map_err(|e| (e.raw_os_error() == Some(ERROR_SHARING_VIOLATION), e))
+        };
+        #[cfg(unix)]
+        let attempt = options
+            .open(&lock_path)
+            .map_err(|e| (false, e))
+            .and_then(|file| match file.try_lock() {
+                Ok(()) => Ok(file),
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    Err((true, std::io::ErrorKind::WouldBlock.into()))
+                }
+                Err(std::fs::TryLockError::Error(e)) => Err((false, e)),
+            });
+        match attempt {
             Ok(file) => return Ok(file),
-            Err(e)
-                if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION)
-                    && Instant::now() < deadline =>
-            {
+            Err((true, _)) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            Err(source) => {
+            Err((_, source)) => {
                 return Err(Error::Io {
                     path: lock_path,
                     source,

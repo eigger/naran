@@ -1,6 +1,5 @@
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -8,8 +7,15 @@ use sysinfo::{ProcessesToUpdate, System};
 use tauri::{async_runtime::Mutex, AppHandle, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+#[cfg(windows)]
 const FILE_SHARE_READ: u32 = 1;
+#[cfg(windows)]
 const ERROR_SHARING_VIOLATION: i32 = 32;
+
+#[cfg(windows)]
+const APP_PROCESS_NAME: &str = "naran.exe";
+#[cfg(not(windows))]
+const APP_PROCESS_NAME: &str = "naran";
 
 pub struct UpdateState {
     runtime_lock: io::Result<File>,
@@ -45,14 +51,36 @@ fn open_runtime_lock(path: &Path) -> io::Result<File> {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
         Err(e) => return Err(e),
     }
-    OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ)
-        .open(path)
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(path)
+    }
+    #[cfg(unix)]
+    {
+        // Advisory shared lock: app processes coexist, an exclusive locker conflicts.
+        let file = OpenOptions::new().read(true).open(path)?;
+        match file.try_lock_shared() {
+            Ok(()) => Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) => Err(io::ErrorKind::WouldBlock.into()),
+            Err(std::fs::TryLockError::Error(e)) => Err(e),
+        }
+    }
 }
 
 pub fn runtime_lock_conflict(error: &io::Error) -> bool {
-    error.raw_os_error() == Some(ERROR_SHARING_VIOLATION)
+    #[cfg(windows)]
+    {
+        error.raw_os_error() == Some(ERROR_SHARING_VIOLATION)
+    }
+    #[cfg(unix)]
+    {
+        error.kind() == io::ErrorKind::WouldBlock
+    }
 }
 
 pub fn lock_running_app() -> io::Result<File> {
@@ -75,7 +103,7 @@ fn other_instances_running() -> bool {
     system.refresh_processes(ProcessesToUpdate::All, true);
     let current = std::process::id();
     system.processes().iter().any(|(pid, process)| {
-        pid.as_u32() != current && process.name().eq_ignore_ascii_case("naran.exe")
+        pid.as_u32() != current && process.name().eq_ignore_ascii_case(APP_PROCESS_NAME)
     })
 }
 
@@ -153,12 +181,14 @@ mod tests {
             .is_err());
     }
 
+    #[cfg(windows)]
     #[test]
     fn running_apps_share_the_file_and_exclude_the_installer() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("running.lock");
         let first = open_runtime_lock(&path).unwrap();
         let second = open_runtime_lock(&path).unwrap();
+        use std::os::windows::fs::OpenOptionsExt;
         let exclusive = || OpenOptions::new().read(true).share_mode(0).open(&path);
         assert_eq!(
             exclusive().unwrap_err().raw_os_error(),
@@ -172,6 +202,31 @@ mod tests {
             open_runtime_lock(&path).unwrap_err().raw_os_error(),
             Some(ERROR_SHARING_VIOLATION)
         );
+        drop(installer);
+        assert!(open_runtime_lock(&path).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn running_apps_share_the_lock_and_exclude_the_installer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("running.lock");
+        let first = open_runtime_lock(&path).unwrap();
+        let second = open_runtime_lock(&path).unwrap();
+        let exclusive = || {
+            let file = OpenOptions::new().read(true).open(&path).unwrap();
+            file.try_lock().map(|()| file)
+        };
+        assert!(matches!(
+            exclusive(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
+        drop(first);
+        assert!(exclusive().is_err());
+        drop(second);
+        let installer = exclusive().unwrap();
+        let error = open_runtime_lock(&path).unwrap_err();
+        assert!(runtime_lock_conflict(&error));
         drop(installer);
         assert!(open_runtime_lock(&path).is_ok());
     }

@@ -54,7 +54,7 @@ pub struct FolderOptions {
     pub file_filter: FileFilter,
     /// Semicolon-separated whole-filename wildcards; overrides the legacy preset when present.
     pub file_patterns: Option<String>,
-    /// Match names case-insensitively. Defaults to `true` on Windows.
+    /// Match names case-insensitively. Defaults to `true` on Windows and macOS (case-insensitive default file systems).
     pub case_insensitive: bool,
     /// Entries per streamed batch.
     pub batch_size: usize,
@@ -70,7 +70,7 @@ impl Default for FolderOptions {
             exclude_names: Vec::new(),
             file_filter: FileFilter::All,
             file_patterns: None,
-            case_insensitive: cfg!(windows),
+            case_insensitive: cfg!(any(windows, target_os = "macos")),
             batch_size: 500,
             threads: 4,
         }
@@ -378,7 +378,7 @@ fn scan_side(
             if is_dir {
                 stack.push((abs, rel, Some(out.len() - 1)));
             }
-            if out.len() % 1000 == 0 {
+            if out.len().is_multiple_of(1000) {
                 progress(out.len() as u64);
             }
         }

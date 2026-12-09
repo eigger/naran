@@ -400,6 +400,10 @@ fn case_collisions_on_one_side_are_kept() {
     let (_t, l, r) = setup();
     write(&l, "A.txt", b"1");
     write(&l, "a.txt", b"2");
+    // A case-insensitive file system (macOS APFS default) cannot hold both names.
+    if std::fs::read_dir(&l).unwrap().count() < 2 {
+        return;
+    }
     write(&r, "a.txt", b"2");
     let opts = FolderOptions {
         case_insensitive: true,

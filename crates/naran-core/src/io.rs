@@ -536,15 +536,66 @@ impl Drop for SaveLock {
     }
 }
 
-#[cfg(not(windows))]
-struct SaveLock;
+/// Path of the per-user lock file shared by every Naran process of this user (counterpart of the
+/// Windows named mutex). Prefers `$XDG_RUNTIME_DIR`; otherwise the temp dir with a per-user name.
+#[cfg(unix)]
+fn save_lock_path() -> PathBuf {
+    use std::os::unix::fs::MetadataExt;
 
-#[cfg(not(windows))]
+    const NAME: &str = "naran-checked-save-5ef75586";
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) {
+        if dir.is_absolute() {
+            return dir.join(format!("{NAME}.lock"));
+        }
+    }
+    let owner = std::env::var_os("HOME")
+        .and_then(|home| fs::metadata(home).ok())
+        .map(|md| md.uid().to_string())
+        .or_else(|| std::env::var("USER").ok().filter(|u| !u.is_empty()));
+    let file = match owner {
+        Some(owner) => format!("{NAME}-{owner}.lock"),
+        None => format!("{NAME}.lock"),
+    };
+    std::env::temp_dir().join(file)
+}
+
+/// Cross-process save lock: an exclusive advisory lock on a per-user lock file. The lock belongs
+/// to the open file description, so it also serializes threads of this process and is released
+/// when the file is dropped (or the process dies).
+#[cfg(unix)]
+struct SaveLock {
+    _file: fs::File,
+}
+
+#[cfg(unix)]
 impl SaveLock {
-    fn acquire() -> std::io::Result<std::sync::MutexGuard<'static, ()>> {
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        LOCK.lock()
-            .map_err(|_| std::io::Error::other("save lock poisoned"))
+    fn acquire() -> std::io::Result<Self> {
+        use std::fs::TryLockError;
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::time::{Duration, Instant};
+
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(save_lock_path())?;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Self { _file: file }),
+                Err(TryLockError::Error(e)) => return Err(e),
+                Err(TryLockError::WouldBlock) => {
+                    if Instant::now() >= deadline {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "another Naran save is in progress",
+                        ));
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        }
     }
 }
 
@@ -578,6 +629,14 @@ fn windows_file_id(file: &fs::File) -> std::io::Result<(u32, u32, u32)> {
     ))
 }
 
+#[cfg(unix)]
+fn unix_file_id(file: &fs::File) -> std::io::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+
+    let metadata = file.metadata()?;
+    Ok((metadata.dev(), metadata.ino()))
+}
+
 fn save_checked_temp(
     path: &Path,
     target: &Path,
@@ -608,6 +667,22 @@ fn save_checked_temp(
                 .transpose()
                 .map_err(|e| Error::io(target, e))?;
             let current_id = windows_file_id(file).map_err(|e| Error::io(target, e))?;
+            if latest_id != Some(current_id) {
+                return Ok(SaveOutcome::Conflict {
+                    fingerprint: disk_fingerprint(target, latest.as_mut())?,
+                });
+            }
+        }
+        #[cfg(unix)]
+        {
+            // Reopen after hashing to catch a path swapped by a process that ignores the lock.
+            let mut latest = open_disk_state(target)?;
+            let latest_id = latest
+                .as_ref()
+                .map(unix_file_id)
+                .transpose()
+                .map_err(|e| Error::io(target, e))?;
+            let current_id = unix_file_id(file).map_err(|e| Error::io(target, e))?;
             if latest_id != Some(current_id) {
                 return Ok(SaveOutcome::Conflict {
                     fingerprint: disk_fingerprint(target, latest.as_mut())?,
@@ -882,6 +957,27 @@ mod tests {
 
         assert_eq!(observed, Some(fingerprint(b"external recreation")));
         assert_eq!(fs::read(&path).unwrap(), b"external recreation");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_lock_is_exclusive_across_open_file_descriptions() {
+        use std::fs::TryLockError;
+
+        let guard = SaveLock::acquire().unwrap();
+        let other = fs::File::open(save_lock_path()).unwrap();
+        assert!(matches!(other.try_lock(), Err(TryLockError::WouldBlock)));
+        drop(guard);
+        // Other tests may briefly hold the lock while saving, so retry for a short while.
+        let mut acquired = false;
+        for _ in 0..200 {
+            if other.try_lock().is_ok() {
+                acquired = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        assert!(acquired, "lock must be released when the guard is dropped");
     }
 
     #[cfg(windows)]

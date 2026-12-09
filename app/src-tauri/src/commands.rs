@@ -233,7 +233,7 @@ pub fn compare_folders(
             let mut last_progress: Option<Instant> = None;
             let mut on_event = |ev: FolderEvent| match &ev {
                 FolderEvent::Progress(p) => {
-                    let due = last_progress.map_or(true, |t| t.elapsed() >= PROGRESS_INTERVAL);
+                    let due = last_progress.is_none_or(|t| t.elapsed() >= PROGRESS_INTERVAL);
                     if due {
                         last_progress = Some(Instant::now());
                         let _ = app.emit("folder-progress", JobEvent { job_id, event: p });
