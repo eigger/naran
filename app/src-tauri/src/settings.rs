@@ -55,6 +55,8 @@ pub struct Settings {
     pub ignore_case: bool,
     /// File compare: blank lines are excluded from matching.
     pub ignore_blank_lines: bool,
+    /// File compare display option: draw spaces and tabs.
+    pub show_whitespace: bool,
     pub auto_check_updates: bool,
 }
 
@@ -75,6 +77,7 @@ impl Default for Settings {
             ignore_whitespace: false,
             ignore_case: false,
             ignore_blank_lines: false,
+            show_whitespace: false,
             auto_check_updates: true,
         }
     }
@@ -200,6 +203,13 @@ impl Settings {
         take("ignoreBlankLines", &mut |v| match v.as_bool() {
             Some(b) => {
                 out.ignore_blank_lines = b;
+                true
+            }
+            None => false,
+        });
+        take("showWhitespace", &mut |v| match v.as_bool() {
+            Some(b) => {
+                out.show_whitespace = b;
                 true
             }
             None => false,
@@ -427,6 +437,7 @@ mod tests {
         let (s, lossy) = Settings::from_value(&serde_json::json!({"theme": "dark"}));
         assert!(!lossy);
         assert!(!s.ignore_whitespace && !s.ignore_case && !s.ignore_blank_lines);
+        assert!(!s.show_whitespace);
         let (s, lossy) = Settings::from_value(&serde_json::json!({
             "ignoreWhitespace": true, "ignoreCase": true, "ignoreBlankLines": "yes"
         }));

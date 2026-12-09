@@ -18,6 +18,7 @@ import {
   drawSelection,
   highlightActiveLine,
   highlightActiveLineGutter,
+  highlightWhitespace,
   keymap,
   lineNumbers,
 } from "@codemirror/view";
@@ -72,6 +73,7 @@ export interface ControllerOptions {
   fontSize: number;
   collapseMinLines: number;
   dark: boolean;
+  showWhitespace?: boolean;
   phrases: Record<string, string>;
   onChange(s: CompareSnapshot): void;
 }
@@ -113,6 +115,7 @@ export class CompareController {
   private theme = new Compartment();
   private phrases = new Compartment();
   private lock = new Compartment();
+  private whitespace = new Compartment();
   /** Wraps `unifiedMergeView` so its collapse settings can be reconfigured in place. */
   private unified = new Compartment();
   private override: ((a: string, b: string) => readonly Change[]) | null = null;
@@ -223,6 +226,7 @@ export class CompareController {
       EditorState.tabSize.of(4),
       this.lock.of(lockExtension(this.locked)),
       this.theme.of(editorTheme(this.opts.fontSize, this.opts.dark)),
+      this.whitespace.of(this.opts.showWhitespace ? highlightWhitespace() : []),
       this.phrases.of(EditorState.phrases.of(this.opts.phrases)),
       EditorView.updateListener.of((u) => {
         if (this.building) return;
@@ -368,6 +372,13 @@ export class CompareController {
         ],
       });
     }
+  }
+
+  /** Shows spaces and tabs as faint marks (display only, the text is untouched). */
+  setShowWhitespace(show: boolean) {
+    if (show === !!this.opts.showWhitespace) return;
+    this.opts = { ...this.opts, showWhitespace: show };
+    for (const v of this.views()) v.dispatch({ effects: this.whitespace.reconfigure(show ? highlightWhitespace() : []) });
   }
 
   setCollapse(minLines: number) {

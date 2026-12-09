@@ -8,6 +8,7 @@ import { fileTabHandles, recompareHandles, useStore, type Tab } from "../store";
 import type { Key } from "../i18n";
 import { errorMessage, formatSize } from "../util";
 import { Minimap } from "./Minimap";
+import { OptionsMenu } from "./OptionsMenu";
 import styles from "./FileTab.module.css";
 
 type Props = { tab: Extract<Tab, { kind: "file" }>; active: boolean };
@@ -16,7 +17,7 @@ type Side = "left" | "right";
 const ENCODINGS = ["UTF-8", "UTF-16LE", "UTF-16BE", "EUC-KR", "windows-1252", "Shift_JIS", "GBK", "Big5"];
 const LINE_ENDINGS: Array<[LineEnding, string]> = [["crLf", "CRLF"], ["lf", "LF"], ["cr", "CR"]];
 
-const OPTION_BUTTONS: Array<[keyof DiffOptions, Key, Key]> = [
+const OPTION_ITEMS: Array<[keyof DiffOptions, Key, Key]> = [
   ["ignoreWhitespace", "options.whitespace", "options.whitespaceTitle"],
   ["ignoreCase", "options.case", "options.caseTitle"],
   ["ignoreBlankLines", "options.blankLines", "options.blankLinesTitle"],
@@ -43,6 +44,8 @@ export function FileTab({ tab, active }: Props) {
   const dark = useStore((s) => s.isDark());
   const fontSize = useStore((s) => s.settings.fontSize);
   const collapseMin = useStore((s) => s.settings.collapseMinLines);
+  const showWhitespace = useStore((s) => s.settings.showWhitespace);
+  const updateSettings = useStore((s) => s.updateSettings);
   const { setDirty, setMode: storeSetMode, setDiffOptions, toast, askConfirm, askDirty } = useStore.getState();
 
   const hostRef = useRef<HTMLDivElement>(null);
@@ -86,8 +89,8 @@ export function FileTab({ tab, active }: Props) {
   modeRef.current = tab.mode;
   const optionsRef = useRef<DiffOptions>(tab.options);
   optionsRef.current = tab.options;
-  const settingsRef = useRef({ fontSize, collapseMin, dark, lang });
-  settingsRef.current = { fontSize, collapseMin, dark, lang };
+  const settingsRef = useRef({ fontSize, collapseMin, dark, lang, showWhitespace });
+  settingsRef.current = { fontSize, collapseMin, dark, lang, showWhitespace };
 
   // --- Controller lifetime ------------------------------------------------------------------
   useEffect(() => {
@@ -97,6 +100,7 @@ export function FileTab({ tab, active }: Props) {
       fontSize: s.fontSize,
       collapseMinLines: s.collapseMin,
       dark: s.dark,
+      showWhitespace: s.showWhitespace,
       phrases: PHRASES[s.lang],
       onChange: (snapshot) => {
         snapRef.current = snapshot;
@@ -149,6 +153,9 @@ export function FileTab({ tab, active }: Props) {
   useEffect(() => {
     ctrl?.setAppearance(fontSize, dark, PHRASES[lang]);
   }, [ctrl, fontSize, dark, lang]);
+  useEffect(() => {
+    ctrl?.setShowWhitespace(showWhitespace);
+  }, [ctrl, showWhitespace, phase]);
   useEffect(() => {
     ctrl?.setCollapse(collapseMin);
   }, [ctrl, collapseMin]);
@@ -387,6 +394,7 @@ export function FileTab({ tab, active }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, phase, ctrl]);
 
+  const activeOptions = OPTION_ITEMS.filter(([key]) => tab.options[key]);
   const markerVersion = snap.layoutVersion;
   const ready = phase === "ready";
   const dirtyAny = dirtyLeft || dirtyRight;
@@ -438,18 +446,21 @@ export function FileTab({ tab, active }: Props) {
           <button className={`btn ${tab.mode === "unified" ? "active" : ""}`} disabled={!ready} onClick={() => void setMode("unified")}>{t("toolbar.unified")}</button>
         </div>
         <span className="sep" />
-        {OPTION_BUTTONS.map(([key, label, title]) => (
-          <button
-            key={key}
-            className={`btn ${tab.options[key] ? "active" : ""}`}
-            aria-pressed={tab.options[key]}
-            disabled={!ready}
-            title={t(title)}
-            onClick={() => void changeOptions({ [key]: !tab.options[key] })}
-          >
-            {t(label)}
-          </button>
-        ))}
+        <OptionsMenu
+          label={t("options.compare")}
+          title={t("options.compareTitle")}
+          disabled={!ready}
+          badge={activeOptions.length}
+          items={OPTION_ITEMS.map(([key, label, hint]) => ({ key, label: t(label), hint: t(hint), checked: tab.options[key] }))}
+          onToggle={(key) => void changeOptions({ [key]: !tab.options[key as keyof DiffOptions] })}
+        />
+        <OptionsMenu
+          label={t("options.display")}
+          title={t("options.displayTitle")}
+          disabled={!ready}
+          items={[{ key: "showWhitespace", label: t("options.showWhitespace"), hint: t("options.showWhitespaceTitle"), checked: showWhitespace }]}
+          onToggle={() => void updateSettings({ showWhitespace: !showWhitespace })}
+        />
         <span className="sep" />
         <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.prev()} title={t("toolbar.prev")}>↑</button>
         <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.next()} title={t("toolbar.next")}>↓</button>
@@ -503,6 +514,11 @@ export function FileTab({ tab, active }: Props) {
 
       <div className={styles.status}>
         <span>{t("status.cursor", { line: snap.line, col: snap.col })}</span>
+        {ready && activeOptions.length > 0 && (
+          <span title={t("options.compareTitle")}>
+            {t("options.active", { list: activeOptions.map(([, label]) => t(label)).join(", ") })}
+          </span>
+        )}
         <span>{ready ? (snap.chunkCount === 0 ? t("file.identical") : t("status.diffs", { n: snap.chunkCount })) : ""}</span>
         {tab.mode === "unified" && ready && <span className="muted">{t("file.unifiedNote")}</span>}
         <span className={styles.grow} />

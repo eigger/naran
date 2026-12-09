@@ -73,6 +73,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ignoreWhitespace: false,
   ignoreCase: false,
   ignoreBlankLines: false,
+  showWhitespace: false,
   autoCheckUpdates: true,
 };
 

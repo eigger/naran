@@ -84,6 +84,8 @@ export interface Settings {
   ignoreWhitespace: boolean;
   ignoreCase: boolean;
   ignoreBlankLines: boolean;
+  /** File compare display option: draw spaces and tabs. */
+  showWhitespace: boolean;
   autoCheckUpdates: boolean;
 }
 
