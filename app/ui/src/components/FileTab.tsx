@@ -451,6 +451,7 @@ export function FileTab({ tab, active }: Props) {
           title={t("options.compareTitle")}
           disabled={!ready}
           badge={activeOptions.length}
+          badgeSuffix={t("options.badgeSuffix")}
           items={OPTION_ITEMS.map(([key, label, hint]) => ({ key, label: t(label), hint: t(hint), checked: tab.options[key] }))}
           onToggle={(key) => void changeOptions({ [key]: !tab.options[key as keyof DiffOptions] })}
         />

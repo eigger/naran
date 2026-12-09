@@ -15,6 +15,8 @@ interface Props {
   disabled?: boolean;
   /** Number shown in a badge on the button (active options). */
   badge?: number;
+  /** Spoken after the badge count, e.g. "개 켜짐" / " on". */
+  badgeSuffix?: string;
   onToggle(key: string): void;
 }
 
@@ -22,7 +24,7 @@ interface Props {
  * A button that opens a small panel of checkboxes. Closes on outside click, Escape (focus returns
  * to the button) and when focus leaves the panel; checkboxes are real inputs, so Tab and Space work.
  */
-export function OptionsMenu({ label, title, items, disabled, badge = 0, onToggle }: Props) {
+export function OptionsMenu({ label, title, items, disabled, badge = 0, badgeSuffix = "", onToggle }: Props) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -60,20 +62,21 @@ export function OptionsMenu({ label, title, items, disabled, badge = 0, onToggle
         ref={button}
         className={`btn ${badge > 0 ? "active" : ""}`}
         title={title}
+        aria-label={badge > 0 ? `${label}, ${badge}${badgeSuffix}` : label}
         disabled={disabled}
-        aria-haspopup="true"
+        aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen(!open)}
       >
         {label}
-        {badge > 0 && <span className={styles.badge}>{badge}</span>}
+        {badge > 0 && <span className={styles.badge} aria-hidden="true">{badge}</span>}
         <span aria-hidden="true">▾</span>
       </button>
       {open && (
         <div id={panelId} className={styles.panel} role="group" aria-label={label}>
           {items.map((item) => (
-            <label key={item.key} className={styles.item} title={item.hint}>
+            <label key={item.key} className={styles.item}>
               <input type="checkbox" checked={item.checked} onChange={() => onToggle(item.key)} />
               <span className={styles.text}>
                 <span>{item.label}</span>

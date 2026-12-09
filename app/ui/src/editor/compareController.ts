@@ -36,6 +36,7 @@ import { search, searchKeymap } from "@codemirror/search";
 import {
   Change,
   Chunk,
+  type DiffConfig,
   MergeView,
   acceptChunk,
   getChunks,
@@ -45,6 +46,7 @@ import {
   updateOriginalDoc,
 } from "@codemirror/merge";
 import { makeOverride } from "./hunks";
+import { diffConfigFor } from "./fullRediff";
 import { NO_DIFF_OPTIONS, type DiffOptions } from "./diffOptions";
 
 export type Mode = "split" | "unified";
@@ -119,6 +121,7 @@ export class CompareController {
   /** Wraps `unifiedMergeView` so its collapse settings can be reconfigured in place. */
   private unified = new Compartment();
   private override: ((a: string, b: string) => readonly Change[]) | null = null;
+  private diffConf: DiffConfig | null = null;
   private dead = false;
   private locked = false;
   private dirtyLeft = false;
@@ -150,7 +153,8 @@ export class CompareController {
     this.building = true;
     const override = makeOverride(left, right, hunks, diffOptions);
     this.override = override;
-    const diffConfig = { override };
+    const diffConfig = diffConfigFor(override, diffOptions);
+    this.diffConf = diffConfig;
     const collapse = { margin: 3, minSize: this.opts.collapseMinLines };
 
     if (mode === "split") {
@@ -209,7 +213,7 @@ export class CompareController {
       gutter: true,
       highlightChanges: true,
       mergeControls: true,
-      diffConfig: { override: this.override! },
+      diffConfig: this.diffConf!,
       collapseUnchanged: collapse,
     });
   }
