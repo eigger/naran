@@ -8,19 +8,23 @@ import {
   ChangeSet,
   Compartment,
   EditorState,
+  StateEffect,
+  StateField,
   Text,
   type ChangeSpec,
   type Extension,
-  type StateEffect,
 } from "@codemirror/state";
 import {
+  Decoration,
   EditorView,
+  WidgetType,
   drawSelection,
   highlightActiveLine,
   highlightActiveLineGutter,
   highlightWhitespace,
   keymap,
   lineNumbers,
+  type DecorationSet,
 } from "@codemirror/view";
 import {
   defaultKeymap,
@@ -47,6 +51,7 @@ import {
 } from "@codemirror/merge";
 import { makeOverride } from "./hunks";
 import { diffConfigFor } from "./fullRediff";
+import { blankPads, type Pad } from "./alignment";
 import { NO_DIFF_OPTIONS, type DiffOptions } from "./diffOptions";
 
 export type Mode = "split" | "unified";
@@ -81,6 +86,48 @@ export interface ControllerOptions {
 }
 
 const chunkKind = (c: Chunk): ChunkKind => (c.fromA === c.toA ? "added" : c.fromB === c.toB ? "removed" : "modified");
+
+/** Block padding that keeps the panes aligned around blank lines that exist on one side only. */
+const setPads = StateEffect.define<DecorationSet>();
+const padField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    value = value.map(tr.changes);
+    for (const e of tr.effects) if (e.is(setPads)) value = e.value;
+    return value;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+class PadWidget extends WidgetType {
+  constructor(readonly height: number) {
+    super();
+  }
+  eq(other: PadWidget) {
+    return other.height === this.height;
+  }
+  toDOM() {
+    const el = document.createElement("div");
+    el.className = "nr-pad";
+    el.style.height = `${this.height}px`;
+    el.setAttribute("aria-hidden", "true");
+    return el;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+function padDecorations(doc: Text, pads: Pad[], lineHeight: number): DecorationSet {
+  const ranges = [...pads]
+    .sort((x, y) => x[0] - y[0])
+    .map(([line, count]) => {
+      const atEnd = line >= doc.lines;
+      const pos = atEnd ? doc.length : doc.line(line + 1).from;
+      return Decoration.widget({ widget: new PadWidget(count * lineHeight), block: true, side: atEnd ? 1 : -1 }).range(pos);
+    });
+  return Decoration.set(ranges, true);
+}
 
 function lockExtension(locked: boolean): Extension {
   return [EditorState.readOnly.of(locked), EditorView.editable.of(!locked)];
@@ -122,6 +169,9 @@ export class CompareController {
   private unified = new Compartment();
   private override: ((a: string, b: string) => readonly Change[]) | null = null;
   private diffConf: DiffConfig | null = null;
+  private diffOptions: DiffOptions = NO_DIFF_OPTIONS;
+  private alignQueued = false;
+  private padKey = "";
   private dead = false;
   private locked = false;
   private dirtyLeft = false;
@@ -155,6 +205,8 @@ export class CompareController {
     this.override = override;
     const diffConfig = diffConfigFor(override, diffOptions);
     this.diffConf = diffConfig;
+    this.diffOptions = diffOptions;
+    this.padKey = "";
     const collapse = { margin: 3, minSize: this.opts.collapseMinLines };
 
     if (mode === "split") {
@@ -205,6 +257,41 @@ export class CompareController {
     }
     this.refreshDirty();
     this.emit(true);
+    this.scheduleAlign();
+  }
+
+  /** Re-aligns the split panes after the chunks or documents changed (coalesced per tick). */
+  private scheduleAlign() {
+    if (this.alignQueued || this.dead) return;
+    this.alignQueued = true;
+    queueMicrotask(() => {
+      this.alignQueued = false;
+      this.align();
+    });
+  }
+
+  private align() {
+    const mv = this.mv;
+    if (!mv || this.dead || this.building) return;
+    let pads: { a: Pad[]; b: Pad[] } = { a: [], b: [] };
+    if (this.diffOptions.ignoreBlankLines) {
+      const found = getChunks(mv.a.state);
+      if (found) {
+        const lineAt = (doc: Text, pos: number) =>
+          pos > doc.length || (pos === doc.length && doc.line(doc.lines).from !== doc.length) ? doc.lines : doc.lineAt(pos).number - 1;
+        const da = mv.a.state.doc;
+        const db = mv.b.state.doc;
+        const hunks: number[] = [];
+        for (const c of found.chunks) hunks.push(lineAt(da, c.fromA), lineAt(da, c.toA), lineAt(db, c.fromB), lineAt(db, c.toB));
+        pads = blankPads(da.toString().split("\n"), db.toString().split("\n"), hunks);
+      }
+    }
+    const heights = [mv.a.defaultLineHeight, mv.b.defaultLineHeight];
+    const key = JSON.stringify([pads, heights]);
+    if (key === this.padKey) return;
+    this.padKey = key;
+    mv.a.dispatch({ effects: setPads.of(padDecorations(mv.a.state.doc, pads.a, heights[0])) });
+    mv.b.dispatch({ effects: setPads.of(padDecorations(mv.b.state.doc, pads.b, heights[1])) });
   }
 
   private unifiedExtension(original: Text, collapse: { margin: number; minSize: number }): Extension {
@@ -232,8 +319,12 @@ export class CompareController {
       this.theme.of(editorTheme(this.opts.fontSize, this.opts.dark)),
       this.whitespace.of(this.opts.showWhitespace ? highlightWhitespace() : []),
       this.phrases.of(EditorState.phrases.of(this.opts.phrases)),
+      padField,
       EditorView.updateListener.of((u) => {
         if (this.building) return;
+        // Padding-only transactions must not trigger another alignment pass.
+        if (!u.docChanged && u.transactions.length > 0 && u.transactions.every((tr) => tr.effects.length > 0 && tr.effects.every((e) => e.is(setPads)))) return;
+        this.scheduleAlign();
         if (u.focusChanged && u.view.hasFocus) this.lastFocused = u.view;
         if (u.docChanged || u.transactions.some((tr) => tr.effects.length > 0)) this.refreshDirty();
         this.emit(u.docChanged || u.geometryChanged);
@@ -368,6 +459,7 @@ export class CompareController {
 
   setAppearance(fontSize: number, dark: boolean, phrases: Record<string, string>) {
     this.opts = { ...this.opts, fontSize, dark, phrases };
+    this.scheduleAlign();
     for (const v of this.views()) {
       v.dispatch({
         effects: [

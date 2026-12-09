@@ -122,7 +122,8 @@ fn line_key<'a>(line: &'a str, options: &DiffOptions) -> Cow<'a, str> {
     if options.ignore_whitespace && line.chars().any(char::is_whitespace) {
         key = Cow::Owned(line.chars().filter(|c| !c.is_whitespace()).collect());
     }
-    if options.ignore_case {
+    // Allocate only if some character actually changes under lowercasing.
+    if options.ignore_case && key.chars().any(|c| c.to_lowercase().ne(std::iter::once(c))) {
         key = Cow::Owned(key.to_lowercase());
     }
     key
