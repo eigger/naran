@@ -198,3 +198,4 @@ Export-Certificate    -Cert $cert -FilePath naran.cer
 - 앱 버전: SemVer `MAJOR.MINOR.PATCH` (예: `0.3.1`)
 - 패키지 버전: `MAJOR.MINOR.PATCH.0`
 - 한 곳(`Cargo.toml` 워크스페이스 버전)에서 관리하고 빌드 스크립트가 매니페스트와 `tauri.conf.json`에 반영
+- 프론트엔드 `app/ui/package.json`은 배포하지 않는 내부 패키지라 버전을 두지 않음 (두 곳에서 따로 관리하다 어긋나는 것을 막음)
