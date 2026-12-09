@@ -75,7 +75,7 @@ else { & "$PSScriptRoot\pack-identity.ps1" -Version $Version -NoSign }
 Copy-Item $dll (Join-Path $stage 'NaranShell.dll')
 Copy-Item (Join-Path $out 'identity\NaranIdentity.msix') (Join-Path $stage 'NaranIdentity.msix')
 Copy-Item (Join-Path $root 'packaging\nsis\naran-setup.ps1') (Join-Path $stage 'naran-setup.ps1')
-if (Test-Path $cerPath) { Copy-Item $cerPath (Join-Path $stage 'naran.cer') }
+if ($sign) { Copy-Item $cerPath (Join-Path $stage 'naran.cer') }
 
 # --- 4. tauri build (signs naran.exe, setup.exe through signCommand) --------------------------------------
 $cfg = @{ version = $Version }
@@ -91,9 +91,9 @@ if ($sign) {
         args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'sign-file.ps1'), '%1')
     } }
 }
-$haveUpdaterKey = [bool]$env:TAURI_SIGNING_PRIVATE_KEY
+$haveUpdaterKey = $sign -and [bool]$env:TAURI_SIGNING_PRIVATE_KEY
 if (-not $haveUpdaterKey) {
-    Write-Warning 'TAURI_SIGNING_PRIVATE_KEY not set: building without updater artifacts (.sig, latest.json).'
+    Write-Host 'Building without updater artifacts (.sig, latest.json).'
     $cfg.bundle.createUpdaterArtifacts = $false
 }
 $override = Join-Path $out 'tauri.release.override.json'
@@ -142,7 +142,7 @@ if ($haveUpdaterKey -and (Test-Path $sigSrc)) {
     # BOM-less UTF-8: the updater cannot parse a BOM (CLAUDE.md).
     Write-Utf8NoBom (Join-Path $rel 'latest.json') ($latest | ConvertTo-Json -Depth 8)
 } elseif ($haveUpdaterKey) {
-    Write-Warning "Updater signature not found: $sigSrc"
+    throw "Updater signature not found: $sigSrc"
 }
 
 Write-Host ''

@@ -50,8 +50,9 @@ jobs:
           PFX: ${{ secrets.SIGNING_PFX_BASE64 }}
           PFXPW: ${{ secrets.SIGNING_PFX_PASSWORD }}
           TKEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TKEYPW: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          if (-not $env:PFX -or -not $env:PFXPW -or -not $env:TKEY) { throw 'Signing secrets are missing in the "release" environment.' }
+          if (-not $env:PFX -or -not $env:PFXPW -or -not $env:TKEY -or -not $env:TKEYPW) { throw 'Signing secrets are missing in the "release" environment.' }
           if (-not (Test-Path packaging/certs/naran.cer)) { throw 'packaging/certs/naran.cer is not committed.' }
 
       - uses: dtolnay/rust-toolchain@stable

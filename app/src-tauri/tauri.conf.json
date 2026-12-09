@@ -26,6 +26,11 @@
       "devCsp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://localhost:5173 ws://localhost:5173"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdGNTI5QUY4NkQ4OUE1OUQKUldTZHBZbHQrSnBTZnlxYUlxNW04MWpxOUZPVy85ZUpVTC9jUGR2SSs0VnRRZHk1RitlUWU5M0cK"
+    }
+  },
   "bundle": {
     "active": true,
     "targets": [
