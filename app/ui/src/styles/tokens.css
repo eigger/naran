@@ -28,6 +28,18 @@
   --diff-mod-mark: #d4a72c;
   --fold-bg: #ddf4ff;
   --fold-fg: #0550ae;
+
+  /* Syntax highlighting: text color only, so the diff backgrounds stay readable */
+  --syn-keyword: #cf222e;
+  --syn-string: #0a3069;
+  --syn-number: #0550ae;
+  --syn-comment: #6e7781;
+  --syn-function: #8250df;
+  --syn-type: #953800;
+  --syn-property: #0550ae;
+  --syn-tag: #116329;
+  --syn-punct: #57606a;
+  --syn-meta: #6639ba;
 }
 
 :root[data-theme="dark"] {
@@ -56,4 +68,15 @@
   --diff-mod-mark: #bb8009;
   --fold-bg: #121d2f;
   --fold-fg: #79c0ff;
+
+  --syn-keyword: #ff7b72;
+  --syn-string: #a5d6ff;
+  --syn-number: #79c0ff;
+  --syn-comment: #8b949e;
+  --syn-function: #d2a8ff;
+  --syn-type: #ffa657;
+  --syn-property: #79c0ff;
+  --syn-tag: #7ee787;
+  --syn-punct: #adbac7;
+  --syn-meta: #d2a8ff;
 }

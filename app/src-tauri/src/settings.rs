@@ -57,6 +57,8 @@ pub struct Settings {
     pub ignore_blank_lines: bool,
     /// File compare display option: draw spaces and tabs.
     pub show_whitespace: bool,
+    /// File compare display option: color the text by language (on by default).
+    pub syntax_highlight: bool,
     pub auto_check_updates: bool,
 }
 
@@ -78,6 +80,7 @@ impl Default for Settings {
             ignore_case: false,
             ignore_blank_lines: false,
             show_whitespace: false,
+            syntax_highlight: true,
             auto_check_updates: true,
         }
     }
@@ -210,6 +213,13 @@ impl Settings {
         take("showWhitespace", &mut |v| match v.as_bool() {
             Some(b) => {
                 out.show_whitespace = b;
+                true
+            }
+            None => false,
+        });
+        take("syntaxHighlight", &mut |v| match v.as_bool() {
+            Some(b) => {
+                out.syntax_highlight = b;
                 true
             }
             None => false,
@@ -438,6 +448,7 @@ mod tests {
         assert!(!lossy);
         assert!(!s.ignore_whitespace && !s.ignore_case && !s.ignore_blank_lines);
         assert!(!s.show_whitespace);
+        assert!(s.syntax_highlight);
         let (s, lossy) = Settings::from_value(&serde_json::json!({
             "ignoreWhitespace": true, "ignoreCase": true, "ignoreBlankLines": "yes"
         }));

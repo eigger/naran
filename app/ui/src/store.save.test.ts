@@ -60,6 +60,17 @@ describe("save and close", () => {
   });
 });
 
+describe("syntax highlighting setting", () => {
+  it("is on by default and is saved like the other display settings", async () => {
+    expect(useStore.getState().settings.syntaxHighlight).toBe(true);
+    await useStore.getState().updateSettings({ syntaxHighlight: false });
+    expect(useStore.getState().settings.syntaxHighlight).toBe(false);
+    expect(useStore.getState().settings.showWhitespace).toBe(false);
+    await useStore.getState().updateSettings({ syntaxHighlight: true });
+    expect(useStore.getState().settings.syntaxHighlight).toBe(true);
+  });
+});
+
 describe("comparison options", () => {
   it("keeps options per file tab and remembers them for new tabs", () => {
     const tab = fileTab("opts");

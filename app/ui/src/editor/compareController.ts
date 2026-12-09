@@ -49,6 +49,8 @@ import {
   unifiedMergeView,
   updateOriginalDoc,
 } from "@codemirror/merge";
+import { syntaxHighlighting, type LanguageSupport } from "@codemirror/language";
+import { exceedsSyntaxLimit, syntaxStyle, type SyntaxSize } from "./language";
 import { makeOverride } from "./hunks";
 import { diffConfigFor, findSetChunks, landSplit, landUnified, staleGuard, type FullRediffConfig } from "./fullRediff";
 import { blankPads, needsAlign, type Pad } from "./alignment";
@@ -83,6 +85,8 @@ export interface ControllerOptions {
   collapseMinLines: number;
   dark: boolean;
   showWhitespace?: boolean;
+  /** Syntax highlighting on/off (default on); the language itself is set with `setLanguage`. */
+  syntax?: boolean;
   /** The deferred full re-diff could not be applied (copy stays disabled). */
   onRediffFailed?(): void;
   /** A copy or accept was refused because the chunks are stale (a full re-diff is pending). */
@@ -159,6 +163,12 @@ function editorTheme(fontSize: number, dark: boolean): Extension {
   );
 }
 
+function sizeOf(text: string): SyntaxSize {
+  let lines = 1;
+  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) lines++;
+  return { chars: text.length, lines };
+}
+
 export class CompareController {
   private mv: MergeView | null = null;
   private uv: EditorView | null = null;
@@ -173,6 +183,10 @@ export class CompareController {
   private phrases = new Compartment();
   private lock = new Compartment();
   private whitespace = new Compartment();
+  private language = new Compartment();
+  private languageSupport: LanguageSupport | null = null;
+  /** Either document is above the highlight size limit (decided on every build). */
+  private syntaxTooBig = false;
   /** Wraps `unifiedMergeView` so its collapse settings can be reconfigured in place. */
   private unified = new Compartment();
   private override: ((a: string, b: string) => readonly Change[]) | null = null;
@@ -216,6 +230,7 @@ export class CompareController {
     this.mode = mode;
     this.locked = false;
     this.building = true;
+    this.syntaxTooBig = exceedsSyntaxLimit(sizeOf(left), sizeOf(right));
     const override = makeOverride(left, right, hunks, diffOptions);
     this.override = override;
     const diffConfig = diffConfigFor(override, diffOptions);
@@ -338,6 +353,7 @@ export class CompareController {
       this.lock.of(lockExtension(this.locked)),
       this.theme.of(editorTheme(this.opts.fontSize, this.opts.dark)),
       this.whitespace.of(this.opts.showWhitespace ? highlightWhitespace() : []),
+      this.language.of(this.syntaxExtension()),
       this.phrases.of(EditorState.phrases.of(this.opts.phrases)),
       padField,
       staleGuard(() => this.stale, () => this.notifyStaleBlocked()),
@@ -567,6 +583,33 @@ export class CompareController {
         ],
       });
     }
+  }
+
+  private syntaxExtension(): Extension {
+    const on = this.opts.syntax !== false && !this.syntaxTooBig && this.languageSupport;
+    return on ? [this.languageSupport!, syntaxHighlighting(syntaxStyle)] : [];
+  }
+
+  private applySyntax() {
+    for (const v of this.views()) v.dispatch({ effects: this.language.reconfigure(this.syntaxExtension()) });
+  }
+
+  /** Sets the language of both panes (null = plain text). Survives rebuilds of the views. */
+  setLanguage(support: LanguageSupport | null) {
+    if (this.dead || support === this.languageSupport) return;
+    this.languageSupport = support;
+    this.applySyntax();
+  }
+
+  setSyntax(on: boolean) {
+    if (on === (this.opts.syntax !== false)) return;
+    this.opts = { ...this.opts, syntax: on };
+    this.applySyntax();
+  }
+
+  /** True when the loaded documents are too big to highlight (the language stays set but unused). */
+  get syntaxDisabledBySize(): boolean {
+    return this.syntaxTooBig;
   }
 
   /** Shows spaces and tabs as faint marks (display only, the text is untouched). */
