@@ -103,9 +103,10 @@ winget 등록은 선택 사항입니다. 자체 서명 인증서로는 winget �
 
 ## GitHub Actions
 
-- `main`으로 보내는 PR과 `main` 푸시에서 Rust 검사·테스트, 프런트엔드 테스트·빌드, 서명 없는 x64 설치 파일 빌드를 실행합니다. 설치 파일은 CI 산출물에서 받을 수 있습니다.
-- `main`에 포함된 커밋에 버전 태그를 만들면 같은 CI를 다시 통과한 후 `release` 환경에서 서명과 배포를 진행합니다. 태그는 `Cargo.toml`의 워크스페이스 버전과 일치해야 합니다.
+- `main`으로 보내는 PR과 `main` 푸시에서 Rust 검사·테스트와 프런트엔드 테스트·빌드를 실행합니다.
+- `main`에 포함된 커밋에 버전 태그를 만들면 같은 CI를 다시 통과한 후 `release` 환경에서 x64 설치 파일의 빌드, 서명 및 게시를 진행합니다. 태그는 `Cargo.toml`의 워크스페이스 버전과 일치해야 합니다.
 - Dependabot은 Cargo, npm, GitHub Actions 의존성을 매주 확인합니다. Dependabot PR은 `main`의 필수 CI가 통과하면 스쿼시 방식으로 병합되고 PR 브랜치는 삭제됩니다.
+- GitHub Actions 정책은 `.github/workflows/dependabot-auto-merge.yml`에만 `pull_request_target` 이벤트를 허용합니다. 해당 워크플로는 같은 저장소의 Dependabot PR에 자동 병합을 설정합니다.
 
 ## 자동 업데이트 계획
 

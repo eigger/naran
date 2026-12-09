@@ -1,5 +1,7 @@
 # Naran (나란)
 
+<img src="assets/icons/naran.png" alt="Naran 앱 아이콘" width="96">
+
 [![Windows CI](https://github.com/eigger/naran/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eigger/naran/actions/workflows/ci.yml)
 [![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-0078D4)](#%EC%84%A4%EC%B9%98)
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -52,7 +54,7 @@ npm --prefix app/ui test
 npm --prefix app/ui run build
 ```
 
-[Windows CI](https://github.com/eigger/naran/actions/workflows/ci.yml)는 Rust·프런트엔드 검사와 x64 설치 파일 빌드를 실행합니다. [아키텍처](docs/03-architecture.md) · [화면과 단축키](docs/04-ui-design.md) · [설치 및 배포](docs/07-packaging.md) · [로드맵](docs/08-roadmap.md)
+[Windows CI](https://github.com/eigger/naran/actions/workflows/ci.yml)는 Rust·프런트엔드 검사와 테스트를 실행합니다. x64 설치 파일은 릴리스 단계에서 빌드하고 서명합니다. [아키텍처](docs/03-architecture.md) · [화면과 단축키](docs/04-ui-design.md) · [설치 및 배포](docs/07-packaging.md) · [로드맵](docs/08-roadmap.md)
 
 ## 라이선스
 

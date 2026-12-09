@@ -19,6 +19,7 @@ jobs:
   release:
     needs: validate
     runs-on: windows-latest
+    timeout-minutes: 45
     environment: release
     permissions:
       contents: write
@@ -84,6 +85,14 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           TIMESTAMP_URL: http://timestamp.digicert.com
         run: ./scripts/build-release.ps1 -Version $env:NARAN_VERSION -TimestampUrl $env:TIMESTAMP_URL
+
+      - name: Upload shell build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-build-log
+          path: out/shell/build.log
+          if-no-files-found: ignore
 
       - name: Delete signing certificate
         if: always()
