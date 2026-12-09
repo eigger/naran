@@ -46,6 +46,23 @@
 - 비교 세션 저장과 불러오기
 - ARM64 정식 지원, 포터블 버전
 
+### M4. 크로스 플랫폼 (macOS, Linux)
+
+[D-009](00-decisions.md#d-009-linuxmacos-빌드-지원-시작-1단계)에 따라 단계로 나눕니다. Windows 11이 주 플랫폼인 것은 그대로입니다.
+
+- **1단계. 빌드 이식과 CI**
+  - [ ] macOS와 Linux에서 앱이 빌드되고 실행됨 (비교 엔진, UI, CLI, 단일 인스턴스)
+  - [ ] CI가 Windows, macOS, Ubuntu 22.04에서 clippy와 테스트 실행
+- **Spike 4. WebKit 성능**
+  - [ ] WKWebView와 WebKitGTK에서 Spike 2 기준(10만 줄 약 0.2초, 스크롤 60fps) 재측정
+- **2단계. 배포** (결정 대기)
+  - [ ] macOS: 공증 또는 Homebrew cask 중 선택
+  - [ ] Linux: AppImage + deb/rpm
+  - [ ] 플랫폼별 서명과 자동 업데이트
+- **3단계. 파일 관리자 통합** (결정 대기)
+  - [ ] macOS: Services / Quick Action
+  - [ ] Linux: Nautilus, Dolphin
+
 ## 위험 요소
 
 | 위험 | 영향 | 대응 |
@@ -59,3 +76,6 @@
 | 서명 키 분실 | 같은 인증서로 서명 불가, 전체 사용자 재설치 필요 | 오프라인 백업 필수, Secret은 쓰기 전용임을 인지 |
 | Sparse Package 등록 실패 (인증서 신뢰 문제) | 새 우클릭 메뉴 불가 | Spike 1·3으로 조기 검증, 실패 시 기존 메뉴로 대체하고 안내 |
 | 프론트엔드 diff와 엔진 diff 결과 불일치 | 혼란스러운 결과 | 공통 fixture로 교차 테스트 |
+| WebKitGTK(Linux)와 WKWebView(macOS)에서 대용량 비교가 WebView2보다 느릴 수 있음 | 성능 목표 미달 | Spike 4에서 Spike 2 기준으로 재측정, 미달 시 렌더링 방식 재검토 |
+| macOS 공증에 개발자 계정 비용과 서명 절차가 필요 | 배포 비용 증가, 경고 창 | 2단계에서 공증과 Homebrew cask 비교 후 결정 |
+| Linux 배포판마다 WebKitGTK 등 의존성이 다름 | 일부 배포판에서 실행 실패 | 기준을 Ubuntu 22.04 / Debian 12, WebKitGTK 4.1로 고정하고 AppImage 검토 |

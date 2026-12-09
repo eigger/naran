@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { hasForeignMod, isMod } from "../platform";
 import { api } from "../ipc/api";
 import type { CompareResult, FileContent, LineEnding } from "../ipc/types";
 import { CompareController, type CompareSnapshot, type CopyDir, type Mode } from "../editor/compareController";
@@ -333,20 +334,21 @@ export function FileTab({ tab, active }: Props) {
     const onKey = (e: KeyboardEvent) => {
       if (phase !== "ready" || !ctrl || e.defaultPrevented || e.isComposing || useStore.getState().dialog) return;
       const k = e.key;
-      const control = e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey;
+      const mod = isMod(e) && !hasForeignMod(e);
+      const control = mod && !e.altKey && !e.shiftKey;
       const letter = k.toLowerCase();
       let handled = true;
-      if ((control && letter === "n") || k === "F8" || (e.altKey && !e.ctrlKey && k === "ArrowDown")) ctrl.next();
-      else if ((control && letter === "p") || k === "F7" || (e.altKey && !e.ctrlKey && k === "ArrowUp")) ctrl.prev();
+      if ((control && letter === "n") || k === "F8" || (e.altKey && !mod && k === "ArrowDown")) ctrl.next();
+      else if ((control && letter === "p") || k === "F7" || (e.altKey && !mod && k === "ArrowUp")) ctrl.prev();
       else if (control && (letter === "r" || letter === "l")) {
         if (!e.repeat) ctrl.copyCurrent(letter === "r" ? "ltr" : "rtl");
       }
-      else if (e.altKey && e.ctrlKey && k === "ArrowRight") ctrl.copyAll("ltr");
-      else if (e.altKey && e.ctrlKey && k === "ArrowLeft") ctrl.copyAll("rtl");
-      else if (e.altKey && !e.ctrlKey && k === "ArrowRight") ctrl.copyCurrent("ltr");
-      else if (e.altKey && !e.ctrlKey && k === "ArrowLeft") ctrl.copyCurrent("rtl");
-      else if (e.ctrlKey && e.shiftKey && k.toLowerCase() === "u") void setMode(modeRef.current === "split" ? "unified" : "split");
-      else if (e.ctrlKey && !e.shiftKey && k.toLowerCase() === "s") void saveRef.current();
+      else if (e.altKey && mod && k === "ArrowRight") ctrl.copyAll("ltr");
+      else if (e.altKey && mod && k === "ArrowLeft") ctrl.copyAll("rtl");
+      else if (e.altKey && !mod && k === "ArrowRight") ctrl.copyCurrent("ltr");
+      else if (e.altKey && !mod && k === "ArrowLeft") ctrl.copyCurrent("rtl");
+      else if (mod && e.shiftKey && k.toLowerCase() === "u") void setMode(modeRef.current === "split" ? "unified" : "split");
+      else if (mod && !e.shiftKey && k.toLowerCase() === "s") void saveRef.current();
       else handled = false;
       if (handled) {
         e.preventDefault();

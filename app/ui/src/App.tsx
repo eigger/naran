@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { hasForeignMod, isMod } from "./platform";
 import { api, events, guardWindowClose, inTauri } from "./ipc/api";
 import { dispatchFolderEvent } from "./folder/registry";
 import { recompareHandles, useStore, tabTitle } from "./store";
@@ -86,10 +87,10 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
       if (e.defaultPrevented || e.isComposing || s.dialog || updating) return;
-      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
+      if (isMod(e) && !hasForeignMod(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
         e.preventDefault();
         s.newTab();
-      } else if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w") {
+      } else if (isMod(e) && !hasForeignMod(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w") {
         e.preventDefault();
         if (s.activeId) void s.closeTab(s.activeId);
       } else if (e.key === "Escape" && !e.repeat && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
@@ -97,11 +98,11 @@ export function App() {
         if (activeTab?.kind !== "file") return;
         e.preventDefault();
         void s.closeTab(activeTab.id);
-      } else if (e.key === "F5" && !e.shiftKey && !e.altKey && !e.metaKey) {
-        // F5 and Ctrl+F5 recompare the active tab.
+      } else if (e.key === "F5" && !e.shiftKey && !e.altKey && !hasForeignMod(e)) {
+        // F5 and Ctrl+F5 (Cmd+F5 on macOS) recompare the active tab.
         e.preventDefault();
         recompareHandles.get(s.activeId)?.();
-      } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+      } else if (isMod(e) && !hasForeignMod(e) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
         void s.saveAll();
       } else if (e.ctrlKey && e.key === "Tab") {
