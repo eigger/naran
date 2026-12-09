@@ -193,7 +193,8 @@ export function FolderTab({ tab }: Props) {
     if (row.isDir) return toggle(row.node.path);
     const { left, right } = row.node;
     if (left?.kind === "file" && right?.kind === "file") {
-      useStore.getState().openFileCompare(joinPath(tab.left, row.node.path), joinPath(tab.right, row.node.path));
+      const { path, rightPath } = row.node;
+      useStore.getState().openFileCompare(joinPath(tab.left, path), joinPath(tab.right, rightPath ?? path));
     } else {
       useStore.getState().toast(t("folder.noSideOpen"));
     }

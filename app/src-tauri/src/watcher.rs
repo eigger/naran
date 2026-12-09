@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, Once};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -164,7 +164,7 @@ pub struct FileWatcher {
     /// backend lock. A directory missing here has not been decided yet.
     decisions: Mutex<HashMap<PathBuf, bool>>,
     tx: Mutex<Option<Sender<Msg>>>,
-    started: Once,
+    started: OnceLock<()>,
     /// Some directory has no notifications (set after registering).
     fast_poll: AtomicBool,
     /// The backend reported an error at run time; cleared when it delivers events again.
@@ -250,7 +250,7 @@ impl FileWatcher {
     }
 
     fn start(&self, app: &AppHandle) {
-        self.started.call_once(|| {
+        self.started.get_or_init(|| {
             let (tx, rx) = mpsc::channel();
             let handler_tx = tx.clone();
             let notifier = RecommendedWatcher::new(

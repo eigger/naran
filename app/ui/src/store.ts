@@ -96,6 +96,7 @@ interface State {
 
   newTab(): string;
   activate(id: string): void;
+  setWelcomePaths(id: string, paths: Partial<Pick<Tab, "left" | "right">>): void;
   setDirty(id: string, dirty: boolean): void;
   setMode(id: string, mode: ViewMode): void;
   /** Sets the comparison options of a file tab and remembers them for the next comparisons. */
@@ -185,6 +186,10 @@ export const useStore = create<State>((set, get) => ({
     return id;
   },
   activate: (id) => set({ activeId: id }),
+  setWelcomePaths: (id, paths) =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) => tab.id === id && tab.kind === "welcome" ? { ...tab, ...paths } : tab),
+    })),
   setDirty: (id, dirty) =>
     set((s) => ({
       tabs: s.tabs.map((t) => (t.id === id && t.kind === "file" && t.dirty !== dirty ? { ...t, dirty } : t)),
@@ -291,7 +296,7 @@ export const useStore = create<State>((set, get) => ({
         return get().toast(t("open.missing"), "error");
       case "single": {
         const id = replaceId ?? get().newTab();
-        set((s) => ({ tabs: s.tabs.map((x) => (x.id === id && x.kind === "welcome" ? { ...x, left: req.left } : x)) }));
+        get().setWelcomePaths(id, { left: req.left });
       }
     }
   },
@@ -368,7 +373,7 @@ function placeTab(s: State, tab: Tab, replaceId?: string): Partial<State> {
   const target = replaceId ? s.tabs.find((t) => t.id === replaceId && t.kind === "welcome") : undefined;
   if (target) return { tabs: s.tabs.map((t) => (t.id === target.id ? tab : t)), activeId: tab.id };
   // Reuse an untouched start tab instead of piling up empty tabs.
-  const empty = s.tabs.length === 1 && s.tabs[0].kind === "welcome" && !s.tabs[0].left ? s.tabs[0] : undefined;
+  const empty = s.tabs.length === 1 && s.tabs[0].kind === "welcome" && !s.tabs[0].left && !s.tabs[0].right;
   if (empty) return { tabs: [tab], activeId: tab.id };
   return { tabs: [...s.tabs, tab], activeId: tab.id };
 }

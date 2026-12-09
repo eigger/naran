@@ -12,6 +12,7 @@ import type {
 
 export interface FolderNode {
   path: string;
+  rightPath?: string;
   name: string;
   depth: number;
   status: EntryStatus;
@@ -69,6 +70,7 @@ export class FolderModel {
   version = 0;
 
   private listeners = new Set<() => void>();
+  private rightPathAliases = new Map<string, string>();
   private unsorted = new Set<string>(); // parent paths ("" = roots) whose children need sorting
   private cache: { version: number; key: string; rows: FolderRow[] } | null = null;
 
@@ -92,6 +94,7 @@ export class FolderModel {
 
   reset() {
     this.nodes.clear();
+    this.rightPathAliases.clear();
     this.roots = [];
     this.unsorted.clear();
     this.progress = null;
@@ -106,10 +109,11 @@ export class FolderModel {
     for (const e of entries) {
       const slash = e.path.lastIndexOf("/");
       let parent = slash >= 0 ? e.path.slice(0, slash) : "";
-      if (parent && !this.nodes.has(parent)) parent = "";
+      if (parent && !this.nodes.has(parent)) parent = this.rightPathAliases.get(parent) ?? "";
       const depth = parent ? this.nodes.get(parent)!.depth + 1 : 0;
       this.nodes.set(e.path, {
         path: e.path,
+        rightPath: e.rightPath,
         name: e.name,
         depth,
         status: e.status,
@@ -119,6 +123,9 @@ export class FolderModel {
         parent,
         children: [],
       });
+      if (e.rightPath && (e.left?.kind === "dir" || e.right?.kind === "dir")) {
+        this.rightPathAliases.set(e.rightPath, e.path);
+      }
       if (parent) this.nodes.get(parent)!.children.push(e.path);
       else this.roots.push(e.path);
       this.unsorted.add(parent);

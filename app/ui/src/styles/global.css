@@ -20,8 +20,8 @@ button, input, select { font: inherit; color: inherit; }
 }
 .btn:hover:not(:disabled) { background: var(--bg-hover); }
 .btn:disabled { opacity: 0.45; cursor: default; }
-.btn.primary { background: var(--success); border-color: var(--success); color: #fff; }
-.btn.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--success); }
+.btn.primary { background: var(--primary-bg); border-color: var(--primary-bg); color: #fff; }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--primary-bg); }
 .btn.active { background: var(--accent-subtle); border-color: var(--accent); color: var(--accent); }
 .btn.icon { width: 28px; padding: 0; justify-content: center; }
 .input, .select {

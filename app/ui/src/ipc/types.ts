@@ -123,6 +123,7 @@ export interface SideInfo {
 
 export interface FolderEntry {
   path: string;
+  rightPath?: string;
   name: string;
   status: EntryStatus;
   error: string | null;

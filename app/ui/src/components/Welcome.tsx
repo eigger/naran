@@ -8,6 +8,7 @@ import styles from "./Welcome.module.css";
 type Props = { tab: Extract<Tab, { kind: "welcome" }> };
 
 export function Welcome({ tab }: Props) {
+  const { id, left, right } = tab;
   const t = useStore((s) => s.t);
   const openPair = useStore((s) => s.openPair);
   const askConfirm = useStore((s) => s.askConfirm);
@@ -24,40 +25,31 @@ export function Welcome({ tab }: Props) {
   const missingByKey = useRef(new Map<string, boolean>());
   // Pending remove/clear writes, so a reload never reads the file before they land.
   const recentWrites = useRef<Promise<unknown>>(Promise.resolve());
-  const [left, setLeft] = useState(tab.left);
-  const [right, setRight] = useState(tab.right);
+  const setPaths = useStore((s) => s.setWelcomePaths);
   const [over, setOver] = useState(false);
-  const leftRef = useRef(left);
-  const rightRef = useRef(right);
-  leftRef.current = left;
-  rightRef.current = right;
-
-  // A single path forwarded from the command line pre-fills the left side.
-  useEffect(() => {
-    if (tab.left) setLeft(tab.left);
-  }, [tab.left]);
 
   // OS drag and drop: two paths fill both sides, one path fills the first empty side.
   useEffect(() => {
     let off: (() => void) | undefined;
     let disposed = false;
     void onFileDrop((ev) => {
+      const state = useStore.getState();
+      if (disposed || state.activeId !== id) return;
       if (ev.type !== "drop") return setOver(ev.type === "over");
       setOver(false);
       const paths = ev.paths;
       if (paths.length >= 2) {
-        setLeft(paths[0]);
-        setRight(paths[1]);
+        setPaths(id, { left: paths[0], right: paths[1] });
       } else if (paths.length === 1) {
-        if (!leftRef.current) setLeft(paths[0]);
-        else setRight(paths[0]);
+        const current = state.tabs.find((tab) => tab.id === id);
+        setPaths(id, current?.left ? { right: paths[0] } : { left: paths[0] });
       }
     }).then((u) => (disposed ? u() : (off = u)));
     return () => {
       disposed = true;
       off?.();
     };
-  }, []);
+  }, [id, setPaths]);
 
   // Reload the history on mount and whenever the window regains focus (a folder comparison opens
   // in its own window, which records its entry there).
@@ -117,26 +109,27 @@ export function Welcome({ tab }: Props) {
     setRecent([]);
     recentWrites.current = recentWrites.current.then(() => api.clearRecent()).catch(() => {});
     // The focused "clear" button disappears with the list; keep keyboard focus in the form.
-    leftInput.current?.focus();
+    requestAnimationFrame(() => leftInput.current?.focus());
   };
 
   const browse = async (side: "left" | "right", directory: boolean) => {
     const p = await pickPath(directory);
-    if (p) (side === "left" ? setLeft : setRight)(p);
+    if (p) setPaths(id, { [side]: p });
   };
 
   const go = () => void openPair(left.trim(), right.trim(), tab.id);
 
-  const row = (side: "left" | "right", value: string, set: (v: string) => void) => (
+  const row = (side: "left" | "right", value: string) => (
     <div className={styles.row}>
-      <label className={styles.label}>{t(side === "left" ? "welcome.left" : "welcome.right")}</label>
+      <label htmlFor={`${id}-${side}`} className={styles.label}>{t(side === "left" ? "welcome.left" : "welcome.right")}</label>
       <input
+        id={`${id}-${side}`}
         ref={side === "left" ? leftInput : undefined}
         className={`input ${styles.path}`}
         value={value}
         placeholder={t("welcome.placeholder")}
-        onChange={(e) => set(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && go()}
+        onChange={(e) => setPaths(id, { [side]: e.target.value })}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) go(); }}
         spellCheck={false}
       />
       <button className="btn" onClick={() => void browse(side, false)}>{t("welcome.browseFile")}</button>
@@ -162,8 +155,8 @@ export function Welcome({ tab }: Props) {
       <div className={styles.card}>
         <h1>{t("welcome.title")}</h1>
         <p className="muted">{t("welcome.subtitle")}</p>
-        {row("left", left, setLeft)}
-        {row("right", right, setRight)}
+        {row("left", left)}
+        {row("right", right)}
         <div className={styles.actions}>
           <button className="btn primary" onClick={go} disabled={!left.trim() || !right.trim()}>
             {t("welcome.compare")}

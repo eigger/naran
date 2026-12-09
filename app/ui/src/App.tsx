@@ -129,7 +129,7 @@ export function App() {
         <TabBar />
         <main className={styles.main}>
           {tabs.map((tab) => (
-            <section key={tab.id} className={styles.pane} hidden={tab.id !== activeId}>
+            <section key={tab.id} id={`panel-${tab.id}`} role="tabpanel" aria-labelledby={`tab-${tab.id}`} className={styles.pane} hidden={tab.id !== activeId}>
               {tab.kind === "welcome" && tab.id === activeId && <Welcome tab={tab} />}
               {tab.kind === "file" && <ErrorBoundary tabId={tab.id}><FileTab tab={tab} active={tab.id === activeId} /></ErrorBoundary>}
               {tab.kind === "folder" && <ErrorBoundary tabId={tab.id}><FolderTab tab={tab} /></ErrorBoundary>}

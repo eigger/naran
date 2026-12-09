@@ -128,6 +128,7 @@ fn case_insensitive_pairing_and_excludes() {
     let (e, s) = compare_folders_collect(&l, &r, &opts, &CancelToken::new()).unwrap();
     assert_eq!(e.len(), 1);
     assert_eq!(e[0].path, "Readme.TXT");
+    assert_eq!(e[0].right_path.as_deref(), Some("readme.txt"));
     assert_eq!(e[0].status, EntryStatus::Same);
     assert_eq!(s.same, 1);
 
@@ -138,6 +139,7 @@ fn case_insensitive_pairing_and_excludes() {
     };
     let (e, _) = compare_folders_collect(&l, &r, &opts, &CancelToken::new()).unwrap();
     assert_eq!(e.len(), 2);
+    assert!(e.iter().all(|entry| entry.right_path.is_none()));
 }
 
 #[test]

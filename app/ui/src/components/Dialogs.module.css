@@ -1,5 +1,7 @@
 .backdrop { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: center; justify-content: center; z-index: 100; }
 .dialog { width: min(480px, 92vw); padding: 20px; background: var(--bg-canvas); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+.modal { color: inherit; max-height: calc(100% - 32px); overflow-y: auto; }
+.modal::backdrop { background: var(--overlay); }
 .dialog h2 { margin: 0 0 8px; font-size: 16px; }
 .dialog p { margin: 0 0 16px; line-height: 1.5; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }

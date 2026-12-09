@@ -1,6 +1,6 @@
-.root { flex: 1; display: flex; align-items: center; justify-content: center; background: var(--bg-subtle); padding: 24px; }
+.root { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; background: var(--bg-subtle); padding: 24px; }
 .over { outline: 2px dashed var(--accent); outline-offset: -12px; }
-.card { width: min(860px, 100%); background: var(--bg-canvas); border: 1px solid var(--border); border-radius: 10px; padding: 28px 32px; }
+.card { flex: none; width: min(860px, 100%); margin: auto; background: var(--bg-canvas); border: 1px solid var(--border); border-radius: 10px; padding: 28px 32px; }
 .card h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
 .row { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
 .label { width: 48px; color: var(--fg-muted); }
