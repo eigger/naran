@@ -13,6 +13,35 @@ use std::path::PathBuf;
 
 use tauri::{Emitter, Manager};
 
+// Single-instance activation must not reveal the window until startup is ready.
+#[derive(Default)]
+struct WindowReady(std::sync::atomic::AtomicBool);
+
+// Both the ready command and the timeout call this on the main thread.
+fn reveal_window(window: &tauri::WebviewWindow, dark: bool) {
+    let ready = window.state::<WindowReady>();
+    if ready.0.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    // Keep in sync with --bg-subtle in ui/src/styles/tokens.css (the body background).
+    let color = if dark {
+        tauri::window::Color(22, 27, 34, 255)
+    } else {
+        tauri::window::Color(246, 248, 250, 255)
+    };
+    let _ = window.set_background_color(Some(color));
+    if window.show().is_ok() {
+        ready.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = window.set_focus();
+    }
+}
+
+#[tauri::command]
+fn show_ready_window(window: tauri::WebviewWindow, dark: bool) {
+    let app = window.app_handle().clone();
+    let _ = app.run_on_main_thread(move || reveal_window(&window, dark));
+}
+
 const FOLDER_WINDOW_FLAG: &str = "--folder-window";
 
 fn launch_folder(req: &cli::OpenRequest) -> std::io::Result<()> {
@@ -73,6 +102,10 @@ fn main() {
                 }
             }
             if let Some(w) = app.get_webview_window("main").filter(|_| focus_main) {
+                let ready = app.state::<WindowReady>();
+                if !ready.0.load(std::sync::atomic::Ordering::SeqCst) {
+                    return;
+                }
                 let _ = w.unminimize();
                 let _ = w.show();
                 let _ = w.set_focus();
@@ -115,8 +148,42 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updater::UpdateState::new(runtime_lock))
         .manage(commands::AppState::with_initial(initial))
+        .manage(WindowReady::default())
+        .setup(|app| {
+            // If frontend loading fails or stalls, show the window after 10 seconds rather than
+            // hang invisibly. Its backing color follows settings, but the page may be unstyled.
+            // Normal startup reveals it as soon as the themed DOM commits.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(10));
+                let app = handle.clone();
+                let _ = handle.run_on_main_thread(move || {
+                    if !app
+                        .state::<WindowReady>()
+                        .0
+                        .load(std::sync::atomic::Ordering::SeqCst)
+                    {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let theme = settings::load().theme;
+                            let native = match theme.as_str() {
+                                "dark" => Some(tauri::Theme::Dark),
+                                "light" => Some(tauri::Theme::Light),
+                                _ => None,
+                            };
+                            let _ = window.set_theme(native);
+                            let dark = native == Some(tauri::Theme::Dark)
+                                || (native.is_none()
+                                    && window.theme().ok() == Some(tauri::Theme::Dark));
+                            reveal_window(&window, dark);
+                        }
+                    }
+                });
+            });
+            Ok(())
+        })
         .manage(watcher::FileWatcher::default())
         .invoke_handler(tauri::generate_handler![
+            show_ready_window,
             commands::open_file,
             commands::save_file,
             commands::file_fingerprint,
