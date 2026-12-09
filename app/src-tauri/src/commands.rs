@@ -8,15 +8,16 @@ use std::time::{Duration, Instant};
 
 use naran_core::folder::{self, CancelToken, FolderEvent, FolderOptions};
 use naran_core::io::{self, EolRun, FileContent, LineEnding};
-use naran_core::text_diff::{self, DiffStats};
+use naran_core::text_diff::{self, DiffOptions, DiffStats};
 use naran_core::Error;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::cli::{self, OpenRequest, RequestKind};
 use crate::finder;
 use crate::recent::{self, RecentEntry, RecentKind};
 use crate::settings::{self, Settings};
+use crate::watcher::FileWatcher;
 
 /// Minimum spacing between `folder-progress` events.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(60);
@@ -117,11 +118,50 @@ pub async fn save_file(
     .await
 }
 
+/// SHA-256 of the file's bytes as `FileContent::fingerprint` reports it, or "missing" when the
+/// file does not exist. Lets the UI tell a real external change from its own save.
+#[tauri::command]
+pub async fn file_fingerprint(app: AppHandle, path: String) -> Result<String, Error> {
+    blocking(move || app.state::<FileWatcher>().fingerprint(&path)).await
+}
+
+/// Sets the files watched for external changes on behalf of a tab (empty list: stop watching).
+/// `seq` grows with every call of a tab so calls that run out of order cannot undo newer ones.
+/// Runs on the blocking pool: registering a path on a slow or disconnected drive can take long.
+#[tauri::command]
+pub async fn watch_files(
+    app: AppHandle,
+    tab_id: String,
+    seq: u64,
+    paths: Vec<String>,
+) -> Result<(), Error> {
+    blocking(move || {
+        let watcher = app.state::<FileWatcher>();
+        watcher.set_paths(&app, &tab_id, seq, paths);
+        Ok(())
+    })
+    .await
+}
+
+/// Stops all file watching; called when the UI (re)starts.
+#[tauri::command]
+pub async fn clear_file_watches(app: AppHandle) -> Result<(), Error> {
+    blocking(move || {
+        app.state::<FileWatcher>().clear();
+        Ok(())
+    })
+    .await
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CompareOptions {
     pub left_encoding: Option<String>,
     pub right_encoding: Option<String>,
+    /// Ignore whitespace / case / blank lines (`ignoreWhitespace`, `ignoreCase`,
+    /// `ignoreBlankLines`). Only the diff is affected, never the returned texts.
+    #[serde(flatten)]
+    pub diff: DiffOptions,
 }
 
 #[derive(Serialize)]
@@ -164,7 +204,7 @@ pub async fn open_compare(
                 identical,
             });
         }
-        let d = text_diff::diff_lines(&l.text, &r.text);
+        let d = text_diff::diff_lines_with(&l.text, &r.text, &opts.diff);
         Ok(CompareResult {
             left: l,
             right: r,
@@ -178,8 +218,13 @@ pub async fn open_compare(
 
 /// Re-diffs edited texts (used when switching view mode or pressing F5 after edits).
 #[tauri::command]
-pub async fn diff_text(left: String, right: String) -> Result<Vec<u32>, Error> {
-    blocking(move || Ok(text_diff::diff_lines_flat(&left, &right))).await
+pub async fn diff_text(
+    left: String,
+    right: String,
+    options: Option<DiffOptions>,
+) -> Result<Vec<u32>, Error> {
+    let options = options.unwrap_or_default();
+    blocking(move || Ok(text_diff::diff_lines_flat_with(&left, &right, &options))).await
 }
 
 /// Decides whether two paths are files, folders, or an invalid combination.
@@ -400,6 +445,16 @@ mod tests {
             Some("third".into())
         );
         assert!(state.take_queued().is_empty());
+    }
+
+    #[test]
+    fn compare_options_read_diff_flags_next_to_encodings() {
+        let json = r#"{"leftEncoding": "EUC-KR", "ignoreCase": true, "ignoreBlankLines": true}"#;
+        let o: CompareOptions = serde_json::from_str(json).unwrap();
+        assert_eq!(o.left_encoding.as_deref(), Some("EUC-KR"));
+        assert!(o.diff.ignore_case && o.diff.ignore_blank_lines && !o.diff.ignore_whitespace);
+        let none: CompareOptions = serde_json::from_str("{}").unwrap();
+        assert!(none.diff.is_default());
     }
 
     #[test]

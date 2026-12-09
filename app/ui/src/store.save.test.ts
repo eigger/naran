@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { fileTabHandles, useStore, type Tab } from "./store";
+import { NO_DIFF_OPTIONS } from "./editor/diffOptions";
+import { diffOptionsOf, fileTabHandles, useStore, type Tab } from "./store";
 
 function fileTab(id: string): Tab {
-  return { id, kind: "file", left: "left", right: "right", dirty: true, mode: "split" };
+  return { id, kind: "file", left: "left", right: "right", dirty: true, mode: "split", options: NO_DIFF_OPTIONS };
 }
 
 afterEach(() => {
@@ -56,5 +57,20 @@ describe("save and close", () => {
     });
 
     await expect(useStore.getState().saveAll()).resolves.toBe(false);
+  });
+});
+
+describe("comparison options", () => {
+  it("keeps options per file tab and remembers them for new tabs", () => {
+    const tab = fileTab("opts");
+    useStore.setState({ tabs: [tab] });
+    const next = { ignoreWhitespace: true, ignoreCase: false, ignoreBlankLines: true };
+    useStore.getState().setDiffOptions(tab.id, next);
+    const updated = useStore.getState().tabs[0];
+    expect(updated.kind === "file" && updated.options).toEqual(next);
+    expect(useStore.getState().settings.ignoreWhitespace).toBe(true);
+    expect(useStore.getState().settings.ignoreBlankLines).toBe(true);
+    expect(diffOptionsOf(useStore.getState().settings)).toEqual(next);
+    useStore.getState().setDiffOptions(tab.id, NO_DIFF_OPTIONS);
   });
 });

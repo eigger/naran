@@ -49,6 +49,14 @@ pub struct Settings {
     pub folder_files_only: bool,
     /// Folder compare: `true` verifies file contents, `false` trusts size + modification time.
     pub compare_contents: bool,
+    /// File compare: lines that differ only in whitespace are equal.
+    pub ignore_whitespace: bool,
+    /// File compare: lines that differ only in letter case are equal.
+    pub ignore_case: bool,
+    /// File compare: blank lines are excluded from matching.
+    pub ignore_blank_lines: bool,
+    /// File compare display option: draw spaces and tabs.
+    pub show_whitespace: bool,
     pub auto_check_updates: bool,
 }
 
@@ -66,6 +74,10 @@ impl Default for Settings {
             folder_statuses: Vec::new(),
             folder_files_only: false,
             compare_contents: true,
+            ignore_whitespace: false,
+            ignore_case: false,
+            ignore_blank_lines: false,
+            show_whitespace: false,
             auto_check_updates: true,
         }
     }
@@ -170,6 +182,34 @@ impl Settings {
         take("compareContents", &mut |v| match v.as_bool() {
             Some(b) => {
                 out.compare_contents = b;
+                true
+            }
+            None => false,
+        });
+        take("ignoreWhitespace", &mut |v| match v.as_bool() {
+            Some(b) => {
+                out.ignore_whitespace = b;
+                true
+            }
+            None => false,
+        });
+        take("ignoreCase", &mut |v| match v.as_bool() {
+            Some(b) => {
+                out.ignore_case = b;
+                true
+            }
+            None => false,
+        });
+        take("ignoreBlankLines", &mut |v| match v.as_bool() {
+            Some(b) => {
+                out.ignore_blank_lines = b;
+                true
+            }
+            None => false,
+        });
+        take("showWhitespace", &mut |v| match v.as_bool() {
+            Some(b) => {
+                out.show_whitespace = b;
                 true
             }
             None => false,
@@ -396,6 +436,28 @@ mod tests {
         assert_eq!(s.file_view_mode, FileViewMode::Split);
         assert!(!s.folder_files_only);
         assert!(!lossy);
+    }
+
+    #[test]
+    fn compare_options_default_off_and_round_trip() {
+        let (s, lossy) = Settings::from_value(&serde_json::json!({"theme": "dark"}));
+        assert!(!lossy);
+        assert!(!s.ignore_whitespace && !s.ignore_case && !s.ignore_blank_lines);
+        assert!(!s.show_whitespace);
+        let (s, lossy) = Settings::from_value(&serde_json::json!({
+            "ignoreWhitespace": true, "ignoreCase": true, "ignoreBlankLines": "yes"
+        }));
+        assert!(lossy);
+        assert!(s.ignore_whitespace && s.ignore_case);
+        assert!(!s.ignore_blank_lines);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let saved = Settings {
+            ignore_blank_lines: true,
+            ..Settings::default()
+        };
+        save_to(&path, &saved).unwrap();
+        assert_eq!(load_from(&path), saved);
     }
 
     #[test]

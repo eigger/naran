@@ -8,7 +8,7 @@
 // quadratic char diff. Word level highlighting is computed only inside changed ranges.
 
 import { Change, presentableDiff, type DiffConfig } from "@codemirror/merge";
-import { diffLines } from "./lineDiff";
+import { diffLinesWith, foldCase, hasDiffOptions, isIgnoredChange, NO_DIFF_OPTIONS, type DiffOptions } from "./diffOptions";
 
 /** Word-level diff limits per changed range. */
 const WORD_DIFF: DiffConfig = { scanLimit: 20000, timeout: 30 };
@@ -50,12 +50,17 @@ export function hunksValid(linesA: number, linesB: number, hunks: ArrayLike<numb
  * Hunks that do not fit the documents (an engine bug, or documents that changed after the diff
  * was computed) are reported and replaced by a fresh JS line diff; nothing is clamped silently.
  */
-export function changesFromHunks(a: string, b: string, hunks: ArrayLike<number>): Change[] {
+export function changesFromHunks(
+  a: string,
+  b: string,
+  hunks: ArrayLike<number>,
+  options: DiffOptions = NO_DIFF_OPTIONS,
+): Change[] {
   const sa = lineStarts(a);
   const sb = lineStarts(b);
   if (!hunksValid(sa.length, sb.length, hunks)) {
     console.warn("[naran] line hunks do not fit the documents; recomputing the line diff in JS");
-    hunks = diffLines(a, b);
+    hunks = diffLinesWith(a, b, options);
   }
   const offA = (l: number) => (l < sa.length ? sa[l] : a.length);
   const offB = (l: number) => (l < sb.length ? sb[l] : b.length);
@@ -71,7 +76,20 @@ export function changesFromHunks(a: string, b: string, hunks: ArrayLike<number>)
       out.push(new Change(fA, tA, fB, tB));
       continue;
     }
-    const words = presentableDiff(a.slice(fA, tA), b.slice(fB, tB), WORD_DIFF);
+    // Ignored differences must not be highlighted inside a changed range either: fold case
+    // (length-preserving) before the word diff and drop whitespace-only or blank-line changes after it.
+    let wa = a.slice(fA, tA);
+    let wb = b.slice(fB, tB);
+    const sliceA = wa;
+    const sliceB = wb;
+    if (options.ignoreCase) {
+      wa = foldCase(wa);
+      wb = foldCase(wb);
+    }
+    let words = presentableDiff(wa, wb, WORD_DIFF);
+    if (hasDiffOptions(options)) {
+      words = words.filter((c) => !isIgnoredChange(sliceA.slice(c.fromA, c.toA), sliceB.slice(c.fromB, c.toB), options));
+    }
     if (words.length === 0) {
       out.push(new Change(fA, tA, fB, tB));
       continue;
@@ -83,14 +101,14 @@ export function changesFromHunks(a: string, b: string, hunks: ArrayLike<number>)
 
 /**
  * Builds a `diffConfig.override`. The precomputed Rust result is returned for the exact initial
- * documents; later calls (edits re-diff the affected region) use the JS line diff.
+ * documents; later calls (edits re-diff the affected region) use the JS line diff, under the same options.
  */
-export function makeOverride(a: string, b: string, hunks: ArrayLike<number>) {
+export function makeOverride(a: string, b: string, hunks: ArrayLike<number>, options: DiffOptions = NO_DIFF_OPTIONS) {
   let pre: readonly Change[] | null = null;
   return (x: string, y: string): readonly Change[] => {
     if (x.length === a.length && y.length === b.length && x === a && y === b) {
-      return (pre ??= changesFromHunks(a, b, hunks));
+      return (pre ??= changesFromHunks(a, b, hunks, options));
     }
-    return changesFromHunks(x, y, diffLines(x, y));
+    return changesFromHunks(x, y, diffLinesWith(x, y, options), options);
   };
 }

@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { hasForeignMod, isMod } from "../platform";
-import { api } from "../ipc/api";
-import type { CompareResult, FileContent, LineEnding } from "../ipc/types";
+import { api, events } from "../ipc/api";
+import type { CompareResult, DiffOptions, FileContent, LineEnding } from "../ipc/types";
+import { sameDiffOptions } from "../editor/diffOptions";
 import { CompareController, type CompareSnapshot, type CopyDir, type Mode } from "../editor/compareController";
 import { fileTabHandles, recompareHandles, useStore, type Tab } from "../store";
-import { errorMessage, formatSize } from "../util";
+import { binaryReloadAction, decideExternalChange, isCheckStale, reloadConfirmKind } from "../editor/externalChange";
+import type { Key } from "../i18n";
+import { basename, errorMessage, formatSize } from "../util";
 import { Minimap } from "./Minimap";
+import { OptionsMenu } from "./OptionsMenu";
 import styles from "./FileTab.module.css";
 
 type Props = { tab: Extract<Tab, { kind: "file" }>; active: boolean };
@@ -13,6 +17,12 @@ type Side = "left" | "right";
 
 const ENCODINGS = ["UTF-8", "UTF-16LE", "UTF-16BE", "EUC-KR", "windows-1252", "Shift_JIS", "GBK", "Big5"];
 const LINE_ENDINGS: Array<[LineEnding, string]> = [["crLf", "CRLF"], ["lf", "LF"], ["cr", "CR"]];
+
+const OPTION_ITEMS: Array<[keyof DiffOptions, Key, Key]> = [
+  ["ignoreWhitespace", "options.whitespace", "options.whitespaceTitle"],
+  ["ignoreCase", "options.case", "options.caseTitle"],
+  ["ignoreBlankLines", "options.blankLines", "options.blankLinesTitle"],
+];
 
 // CodeMirror's Accept copies from the right document; Reject copies from the left.
 const PHRASES = {
@@ -25,8 +35,10 @@ const PHRASES = {
   en: { Accept: "Right", Reject: "Left" },
 } as const;
 
+const SIDES = ["left", "right"] as const;
+
 const EMPTY: CompareSnapshot = {
-  dirtyLeft: false, dirtyRight: false, chunkCount: 0, current: -1, line: 1, col: 1, layoutVersion: 0,
+  dirtyLeft: false, dirtyRight: false, chunkCount: 0, current: -1, line: 1, col: 1, layoutVersion: 0, rediffPending: false,
 };
 
 export function FileTab({ tab, active }: Props) {
@@ -35,7 +47,9 @@ export function FileTab({ tab, active }: Props) {
   const dark = useStore((s) => s.isDark());
   const fontSize = useStore((s) => s.settings.fontSize);
   const collapseMin = useStore((s) => s.settings.collapseMinLines);
-  const { setDirty, setMode: storeSetMode, toast, askConfirm, askDirty } = useStore.getState();
+  const showWhitespace = useStore((s) => s.settings.showWhitespace);
+  const updateSettings = useStore((s) => s.updateSettings);
+  const { setDirty, setMode: storeSetMode, setDiffOptions, toast, askConfirm, askDirty } = useStore.getState();
 
   const hostRef = useRef<HTMLDivElement>(null);
   const [ctrl, setCtrl] = useState<CompareController | null>(null);
@@ -47,7 +61,23 @@ export function FileTab({ tab, active }: Props) {
   /** Sides whose line ending was changed (saved even without text edits). */
   const [leMod, setLeMod] = useState({ left: false, right: false });
 
-  const built = useRef<{ left: string; right: string; hunks: number[] } | null>(null);
+  /** Per side: the file changed (or vanished) on disk while it has unsaved edits. */
+  const [external, setExternal] = useState<Partial<Record<Side, { kind: "changed" | "deleted" | "binary"; fp: string }>>>({});
+  /** Disk state the user dismissed with "Ignore"; the same state is not reported again. */
+  const ignoredFp = useRef<Partial<Record<Side, string>>>({});
+  /** Bumped when a save starts and ends, so a disk check that overlapped one can be retried. */
+  const saveEpoch = useRef(0);
+  const alive = useRef(true);
+  /** Sides whose disk check was postponed (busy, loading, saving); redone when that ends. */
+  const pendingCheck = useRef<Partial<Record<Side, boolean>>>({});
+  const checkRef = useRef<(side: Side, attempt?: number) => Promise<void>>(async () => {});
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const lastReloadToast = useRef(0);
+  /** Timers of disk checks that failed to read the file (one per side). */
+  const retryTimer = useRef<Partial<Record<Side, number>>>({});
+
+  const built = useRef<{ left: string; right: string; hunks: number[]; options: DiffOptions } | null>(null);
   const encodings = useRef<{ leftEncoding?: string; rightEncoding?: string }>({});
   const snapRef = useRef(snap);
   const metaRef = useRef(meta);
@@ -76,8 +106,10 @@ export function FileTab({ tab, active }: Props) {
   const loadGen = useRef(0);
   const modeRef = useRef<Mode>(tab.mode);
   modeRef.current = tab.mode;
-  const settingsRef = useRef({ fontSize, collapseMin, dark, lang });
-  settingsRef.current = { fontSize, collapseMin, dark, lang };
+  const optionsRef = useRef<DiffOptions>(tab.options);
+  optionsRef.current = tab.options;
+  const settingsRef = useRef({ fontSize, collapseMin, dark, lang, showWhitespace });
+  settingsRef.current = { fontSize, collapseMin, dark, lang, showWhitespace };
 
   // --- Controller lifetime ------------------------------------------------------------------
   useEffect(() => {
@@ -87,6 +119,10 @@ export function FileTab({ tab, active }: Props) {
       fontSize: s.fontSize,
       collapseMinLines: s.collapseMin,
       dark: s.dark,
+      showWhitespace: s.showWhitespace,
+      onRediffFailed: () => toast(useStore.getState().t("options.rediffFailed"), "error"),
+      onStaleBlocked: () => toast(useStore.getState().t("options.rediffWait")),
+      rediff: (left, right, options) => api.diffText(left, right, options),
       phrases: PHRASES[s.lang],
       onChange: (snapshot) => {
         snapRef.current = snapshot;
@@ -101,6 +137,18 @@ export function FileTab({ tab, active }: Props) {
     };
   }, []);
 
+  /** Redoes postponed disk checks once nothing is loading, saving or rebuilding. */
+  const scheduleFlush = useCallback(() => {
+    window.setTimeout(() => {
+      if (!alive.current || saving.current || busy.current || phaseRef.current === "loading") return;
+      for (const side of SIDES) {
+        if (!pendingCheck.current[side]) continue;
+        pendingCheck.current[side] = false;
+        void checkRef.current(side);
+      }
+    }, 0);
+  }, []);
+
   // --- Loading ------------------------------------------------------------------------------
   const load = useCallback(async () => {
     if (!ctrl || saving.current) return;
@@ -108,7 +156,7 @@ export function FileTab({ tab, active }: Props) {
     setPhase("loading");
     ctrl.setLocked(true); // nothing typed while the new content is on its way would survive
     try {
-      const res = await api.openCompare(tab.left, tab.right, encodings.current);
+      const res = await api.openCompare(tab.left, tab.right, { ...encodings.current, ...optionsRef.current });
       if (gen !== loadGen.current) return; // superseded by a newer load, or the tab was closed
       updateLeMod({ left: false, right: false });
       if (res.left.isBinary || res.right.isBinary) {
@@ -119,8 +167,8 @@ export function FileTab({ tab, active }: Props) {
       }
       setBinary(null);
       updateMeta({ left: res.left, right: res.right });
-      built.current = { left: res.left.text, right: res.right.text, hunks: res.hunks };
-      ctrl.build(modeRef.current, res.left.text, res.right.text, res.hunks, true);
+      built.current = { left: res.left.text, right: res.right.text, hunks: res.hunks, options: optionsRef.current };
+      ctrl.build(modeRef.current, res.left.text, res.right.text, res.hunks, true, optionsRef.current);
       setPhase("ready");
       if (res.hunks.length > 0) ctrl.goTo(0);
     } catch (e) {
@@ -128,8 +176,10 @@ export function FileTab({ tab, active }: Props) {
       ctrl.setLocked(false);
       setError(errorMessage(e));
       setPhase("error");
+    } finally {
+      if (gen === loadGen.current) scheduleFlush();
     }
-  }, [ctrl, tab.left, tab.right, setPhase, updateMeta, updateLeMod]);
+  }, [ctrl, tab.left, tab.right, setPhase, updateMeta, updateLeMod, scheduleFlush]);
 
   useEffect(() => {
     void load();
@@ -139,6 +189,9 @@ export function FileTab({ tab, active }: Props) {
   useEffect(() => {
     ctrl?.setAppearance(fontSize, dark, PHRASES[lang]);
   }, [ctrl, fontSize, dark, lang]);
+  useEffect(() => {
+    ctrl?.setShowWhitespace(showWhitespace);
+  }, [ctrl, showWhitespace, phase]);
   useEffect(() => {
     ctrl?.setCollapse(collapseMin);
   }, [ctrl, collapseMin]);
@@ -156,6 +209,7 @@ export function FileTab({ tab, active }: Props) {
   const save = useCallback(async (): Promise<boolean> => {
     if (saving.current || busy.current || phaseRef.current !== "ready" || useStore.getState().dialog) return false;
     saving.current = true;
+    saveEpoch.current++;
     try {
       const c = ctrl;
       const m = metaRef.current;
@@ -179,6 +233,8 @@ export function FileTab({ tab, active }: Props) {
             if (result.status === "saved") {
               const updated = metaRef.current && { ...metaRef.current, [side]: { ...metaRef.current[side], fingerprint: result.fingerprint } };
               if (updated) updateMeta(updated);
+              ignoredFp.current[side] = undefined;
+              setExternal((x) => ({ ...x, [side]: undefined }));
               break;
             }
             const tr = useStore.getState().t;
@@ -196,15 +252,18 @@ export function FileTab({ tab, active }: Props) {
                 if (fresh.isBinary) throw new Error(useStore.getState().t("file.binaryTitle"));
                 const current = c.getDocs();
                 const texts = { left: current.left.toString(), right: current.right.toString(), [side]: fresh.text };
-                const hunks = await api.diffText(texts.left, texts.right);
+                const options = optionsRef.current;
+                const hunks = await api.diffText(texts.left, texts.right, options);
                 const now = c.getDocs();
                 if (!now.left.eq(current.left) || !now.right.eq(current.right)) return false;
-                built.current = { ...texts, hunks };
-                c.build(modeRef.current, texts.left, texts.right, hunks, false);
+                built.current = { ...texts, hunks, options };
+                c.build(modeRef.current, texts.left, texts.right, hunks, false, options);
                 c.markSaved(side, c.getDocs()[side]);
                 const updated = metaRef.current && { ...metaRef.current, [side]: fresh };
                 if (updated) updateMeta(updated);
                 updateLeMod({ ...leModRef.current, [side]: false });
+                ignoredFp.current[side] = undefined;
+                setExternal((x) => ({ ...x, [side]: undefined }));
               } catch (e) {
                 toast(`${useStore.getState().t("file.loadFailed")}: ${errorMessage(e)}`, "error");
               } finally {
@@ -231,8 +290,8 @@ export function FileTab({ tab, active }: Props) {
       const allSaved = !isDirty();
       if (sides.length && allSaved) toast(useStore.getState().t("save.done"));
       return allSaved;
-    } finally { saving.current = false; }
-  }, [ctrl, tab, askConfirm, askDirty, toast, isDirty, updateMeta, updateLeMod]);
+    } finally { saving.current = false; saveEpoch.current++; scheduleFlush(); }
+  }, [ctrl, tab, askConfirm, askDirty, toast, isDirty, updateMeta, updateLeMod, scheduleFlush]);
 
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -242,6 +301,202 @@ export function FileTab({ tab, active }: Props) {
       fileTabHandles.delete(tab.id);
     };
   }, [tab.id, isDirty]);
+
+  // --- External changes (file watching) -----------------------------------------------------
+  const otherSide = (side: Side): Side => (side === "left" ? "right" : "left");
+  const isSideDirty = (side: Side) => {
+    const { dirtyLeft: dl, dirtyRight: dr } = snapRef.current;
+    return side === "left" ? dl || leModRef.current.left : dr || leModRef.current.right;
+  };
+
+  /**
+   * Reloads one side from disk and re-diffs, keeping the other side's edits, the scroll position
+   * and the cursor. Callers make sure that dropping both sides' undo history is acceptable.
+   * Resolves false if it could not (busy, or the documents changed meanwhile).
+   */
+  const reloadSide = useCallback(
+    async (side: Side): Promise<boolean> => {
+      const c = ctrl;
+      if (!c || busy.current || saving.current || phaseRef.current !== "ready") return false;
+      busy.current = true;
+      c.setLocked(true);
+      let handoff = false;
+      try {
+        const fresh = await api.openFile(tab[side], encodings.current[side === "left" ? "leftEncoding" : "rightEncoding"]);
+        if (fresh.isBinary) {
+          // A full load resets both baselines, which would silently drop the other side's edits.
+          if (binaryReloadAction({ otherDirty: isSideDirty(otherSide(side)) }) === "banner") {
+            setExternal((x) => ({ ...x, [side]: { kind: "binary", fp: fresh.fingerprint } }));
+            return false;
+          }
+          handoff = true;
+          return true;
+        }
+        const current = c.getDocs();
+        const texts = { left: current.left.toString(), right: current.right.toString(), [side]: fresh.text };
+        // The tab's current compare options, like every other re-diff. `build` replaces the
+        // controller's state wholesale (pending deferred re-diff, alignment pads), so no stale
+        // chunks of the old texts can land afterwards.
+        const options = optionsRef.current;
+        const hunks = await api.diffText(texts.left, texts.right, options);
+        const now = c.getDocs();
+        if (!now.left.eq(current.left) || !now.right.eq(current.right)) return false;
+        if (!sameDiffOptions(options, optionsRef.current)) {
+          pendingCheck.current[side] = true; // options changed while waiting: check again afterwards
+          return false;
+        }
+        const top = c.scroller?.scrollTop ?? 0;
+        const view = c.captureViewState();
+        built.current = { ...texts, hunks, options };
+        c.build(modeRef.current, texts.left, texts.right, hunks, false, options);
+        c.markSaved(side, c.getDocs()[side]);
+        if (view) c.restoreViewState(view);
+        const restore = () => {
+          const sc = c.scroller;
+          if (sc) sc.scrollTop = top;
+        };
+        restore();
+        requestAnimationFrame(restore);
+        if (metaRef.current) updateMeta({ ...metaRef.current, [side]: fresh });
+        updateLeMod({ ...leModRef.current, [side]: false });
+        ignoredFp.current[side] = undefined;
+        setExternal((x) => ({ ...x, [side]: undefined }));
+        return true;
+      } catch (e) {
+        toast(`${useStore.getState().t("file.loadFailed")}: ${errorMessage(e)}`, "error");
+        return false;
+      } finally {
+        busy.current = false;
+        if (handoff) {
+          void load(); // takes over: it locks the editors itself and flushes checks when done
+        } else {
+          c.setLocked(false);
+          scheduleFlush();
+        }
+      }
+    },
+    [ctrl, tab, load, toast, updateMeta, updateLeMod, scheduleFlush],
+  );
+
+  /** Compares the file on disk with what the editor knows and reacts (see decideExternalChange). */
+  const checkExternal = useCallback(
+    async (side: Side, attempt = 0): Promise<void> => {
+      if (!ctrl || !alive.current) return;
+      const blocked = () => saving.current || busy.current || phaseRef.current === "loading";
+      // Postponed, not dropped: load, save and rebuild redo the check when they finish.
+      if (blocked()) {
+        pendingCheck.current[side] = true;
+        return;
+      }
+      const epoch = saveEpoch.current;
+      let diskFp: string;
+      try {
+        diskFp = await api.fileFingerprint(tab[side]);
+      } catch {
+        // E.g. a sharing violation while another program is still writing: try again shortly,
+        // and keep trying at a slower pace instead of giving up on a file that stays unreadable.
+        // A permanent error (e.g. no permission) stops after about a minute; the next change
+        // notification or window focus starts over.
+        if (retryTimer.current[side] === undefined && attempt < 22) {
+          retryTimer.current[side] = window.setTimeout(() => {
+            retryTimer.current[side] = undefined;
+            void checkRef.current(side, attempt + 1);
+          }, attempt < 10 ? 500 : 5000);
+        }
+        return;
+      }
+      if (!alive.current) return;
+      // A save of ours overlapped the read: the fingerprint may predate the one we just stored.
+      if (isCheckStale({ epochBefore: epoch, epochNow: saveEpoch.current, busy: blocked() })) {
+        pendingCheck.current[side] = true;
+        scheduleFlush();
+        return;
+      }
+      const m = metaRef.current;
+      if (phaseRef.current !== "ready") {
+        if (phaseRef.current === "error" || (m && m[side].fingerprint !== diskFp)) void load();
+        return;
+      }
+      if (!m) return;
+      const action = decideExternalChange({
+        diskFp,
+        knownFp: m[side].fingerprint,
+        ignoredFp: ignoredFp.current[side],
+        dirty: isSideDirty(side),
+        otherDirty: isSideDirty(otherSide(side)),
+        hasHistory: ctrl.hasHistory(),
+      });
+      if (action === "none") return void setExternal((x) => (x[side] ? { ...x, [side]: undefined } : x));
+      if (action === "reload") {
+        if ((await reloadSide(side)) && activeRef.current && Date.now() - lastReloadToast.current > 2000) {
+          lastReloadToast.current = Date.now();
+          toast(useStore.getState().t("external.reloaded", { name: basename(tab[side]) }));
+        }
+        return;
+      }
+      setExternal((x) => ({ ...x, [side]: { kind: action, fp: diskFp } }));
+    },
+    [ctrl, tab, load, reloadSide, toast, scheduleFlush],
+  );
+  checkRef.current = checkExternal;
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      for (const side of SIDES) window.clearTimeout(retryTimer.current[side]);
+    };
+  }, []);
+
+  // Register the files with the backend watcher as early as possible (before the first load
+  // finishes) and drop them when the tab goes away.
+  useEffect(() => {
+    void api.watchFiles(tab.id, [tab.left, tab.right]);
+    return () => void api.watchFiles(tab.id, []);
+  }, [tab.id, tab.left, tab.right]);
+
+  // Depends on the paths only: the tab object is recreated on every dirty change, and a
+  // resubscription could drop an event that arrives in between.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    void events
+      .onFileChanged(({ path }) => {
+        if (tab.left === path) void checkRef.current("left");
+        if (tab.right === path) void checkRef.current("right");
+      })
+      .then((u) => (disposed ? u() : (unlisten = u)));
+    // Safety net for changes the watcher has not reported (e.g. while the window was in the
+    // background): look again when the window regains focus. This is cheap: the backend hashes
+    // a file only if its metadata changed.
+    const onFocus = () => {
+      if (!activeRef.current) return;
+      void checkRef.current("left");
+      void checkRef.current("right");
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      disposed = true;
+      unlisten?.();
+      window.removeEventListener("focus", onFocus);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab.left, tab.right]);
+
+  const reloadFromBanner = async (side: Side) => {
+    if (busy.current || saving.current || useStore.getState().dialog) return;
+    const kind = reloadConfirmKind({ sideDirty: isSideDirty(side), hasHistory: ctrl?.hasHistory() ?? false });
+    if (kind) {
+      const text = t(kind === "discard" ? "external.reloadConfirm" : "external.historyConfirm");
+      if (!(await askConfirm(text, { safeDefault: true }))) return;
+    }
+    await reloadSide(side);
+  };
+  const ignoreExternal = (side: Side) => {
+    const e = external[side];
+    if (e) ignoredFp.current[side] = e.fp;
+    setExternal((x) => ({ ...x, [side]: undefined }));
+  };
 
   /**
    * Re-diffs the current (edited) texts through Rust and rebuilds the views. The editors are
@@ -258,12 +513,15 @@ export function FileTab({ tab, active }: Props) {
           const docs = ctrl.getDocs();
           const texts = { left: docs.left.toString(), right: docs.right.toString() };
           const b = built.current;
+          const options = optionsRef.current;
           const hunks =
-            b && b.left === texts.left && b.right === texts.right ? b.hunks : await api.diffText(texts.left, texts.right);
+            b && b.left === texts.left && b.right === texts.right && sameDiffOptions(b.options, options)
+              ? b.hunks
+              : await api.diffText(texts.left, texts.right, options);
           const now = ctrl.getDocs();
           if (!now.left.eq(docs.left) || !now.right.eq(docs.right)) continue; // changed meanwhile
-          built.current = { ...texts, hunks };
-          ctrl.build(mode, texts.left, texts.right, hunks, false);
+          built.current = { ...texts, hunks, options };
+          ctrl.build(mode, texts.left, texts.right, hunks, false, options);
           ctrl.goTo(0);
           return true;
         }
@@ -275,9 +533,10 @@ export function FileTab({ tab, active }: Props) {
       } finally {
         busy.current = false;
         ctrl.setLocked(false);
+        scheduleFlush();
       }
     },
-    [ctrl, toast],
+    [ctrl, toast, scheduleFlush],
   );
 
   const setMode = async (mode: Mode) => {
@@ -288,6 +547,19 @@ export function FileTab({ tab, active }: Props) {
       modeRef.current = mode;
       storeSetMode(tab.id, mode);
     }
+  };
+
+  /** Toggles comparison options: only the diff is redone, the texts (and unsaved edits) are kept. */
+  const changeOptions = async (patch: Partial<DiffOptions>) => {
+    if (phase !== "ready" || busy.current || saving.current || useStore.getState().dialog) return;
+    // Rebuilding the views drops the undo history; ask rather than lose it silently.
+    if (ctrl?.hasHistory() && !(await askConfirm(t("options.historyLost")))) return;
+    if (phaseRef.current !== "ready" || busy.current || saving.current) return;
+    const previous = optionsRef.current;
+    const next = { ...previous, ...patch };
+    optionsRef.current = next;
+    setDiffOptions(tab.id, next);
+    if (!(await rebuild(modeRef.current))) setDiffOptions(tab.id, previous);
   };
 
   const recompare = useCallback(async () => {
@@ -360,6 +632,7 @@ export function FileTab({ tab, active }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, phase, ctrl]);
 
+  const activeOptions = OPTION_ITEMS.filter(([key]) => tab.options[key]);
   const markerVersion = snap.layoutVersion;
   const ready = phase === "ready";
   const dirtyAny = dirtyLeft || dirtyRight;
@@ -411,14 +684,31 @@ export function FileTab({ tab, active }: Props) {
           <button className={`btn ${tab.mode === "unified" ? "active" : ""}`} disabled={!ready} onClick={() => void setMode("unified")}>{t("toolbar.unified")}</button>
         </div>
         <span className="sep" />
+        <OptionsMenu
+          label={t("options.compare")}
+          title={t("options.compareTitle")}
+          disabled={!ready}
+          badge={activeOptions.length}
+          badgeSuffix={t("options.badgeSuffix")}
+          items={OPTION_ITEMS.map(([key, label, hint]) => ({ key, label: t(label), hint: t(hint), checked: tab.options[key] }))}
+          onToggle={(key) => void changeOptions({ [key]: !tab.options[key as keyof DiffOptions] })}
+        />
+        <OptionsMenu
+          label={t("options.display")}
+          title={t("options.displayTitle")}
+          disabled={!ready}
+          items={[{ key: "showWhitespace", label: t("options.showWhitespace"), hint: t("options.showWhitespaceTitle"), checked: showWhitespace }]}
+          onToggle={() => void updateSettings({ showWhitespace: !showWhitespace })}
+        />
+        <span className="sep" />
         <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.prev()} title={t("toolbar.prev")}>↑</button>
         <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.next()} title={t("toolbar.next")}>↓</button>
         <span className={styles.diffCount}>{ready ? diffText : ""}</span>
         <span className="sep" />
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => copy("ltr")} title={t("toolbar.copyRight")}>→</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => copy("rtl")} title={t("toolbar.copyLeft")}>←</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.copyAll("ltr")} title={t("toolbar.allRight")}>⇉</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.copyAll("rtl")} title={t("toolbar.allLeft")}>⇇</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("ltr")} title={t("toolbar.copyRight")}>→</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("rtl")} title={t("toolbar.copyLeft")}>←</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => ctrl?.copyAll("ltr")} title={t("toolbar.allRight")}>⇉</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => ctrl?.copyAll("rtl")} title={t("toolbar.allLeft")}>⇇</button>
         <span className="sep" />
         <button className="btn icon" disabled={!ready} onClick={() => ctrl?.undo()} title={t("toolbar.undo")}>↶</button>
         <button className="btn icon" disabled={!ready} onClick={() => ctrl?.redo()} title={t("toolbar.redo")}>↷</button>
@@ -429,6 +719,29 @@ export function FileTab({ tab, active }: Props) {
       <div className={styles.headers}>
         {sideHeader("left")}
         {sideHeader("right")}
+      </div>
+
+      <div className={styles.banners} role="status">
+        {SIDES.map((side) => {
+          const e = external[side];
+          if (!e) return null;
+          const label = `${t(side === "left" ? "welcome.left" : "welcome.right")} · ${basename(tab[side])}`;
+          const message =
+            e.kind === "deleted" ? t("external.deleted") : e.kind === "binary" ? t("external.binary") : t("external.changed");
+          return (
+            <div key={side} className={styles.banner}>
+              <span className={styles.bannerText} title={tab[side]}>{label}: {message}</span>
+              {e.kind === "changed" && (
+                <button className="btn" aria-label={`${t("external.reload")}: ${label}`} onClick={() => void reloadFromBanner(side)}>
+                  {t("external.reload")}
+                </button>
+              )}
+              <button className="btn" aria-label={`${t("external.ignore")}: ${label}`} onClick={() => ignoreExternal(side)}>
+                {t("external.ignore")}
+              </button>
+            </div>
+          );
+        })}
       </div>
 
       {meta && (meta.left.hasDecodeErrors || meta.right.hasDecodeErrors) && (
@@ -463,6 +776,11 @@ export function FileTab({ tab, active }: Props) {
 
       <div className={styles.status}>
         <span>{t("status.cursor", { line: snap.line, col: snap.col })}</span>
+        {ready && activeOptions.length > 0 && (
+          <span title={t("options.compareTitle")}>
+            {t("options.active", { list: activeOptions.map(([, label]) => t(label)).join(", ") })}
+          </span>
+        )}
         <span>{ready ? (snap.chunkCount === 0 ? t("file.identical") : t("status.diffs", { n: snap.chunkCount })) : ""}</span>
         {tab.mode === "unified" && ready && <span className="muted">{t("file.unifiedNote")}</span>}
         <span className={styles.grow} />

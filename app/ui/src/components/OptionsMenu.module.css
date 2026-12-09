@@ -1,0 +1,8 @@
+.root { position: relative; display: inline-flex; }
+.badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--bg-canvas); font-size: 11px; line-height: 16px; text-align: center; }
+.panel { position: absolute; top: calc(100% + 4px); left: 0; z-index: 50; width: 300px; padding: 6px; background: var(--bg-canvas); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.item { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border-radius: var(--radius); cursor: pointer; }
+.item:hover, .item:focus-within { background: var(--bg-hover); }
+.item input { margin-top: 3px; }
+.text { display: flex; flex-direction: column; gap: 2px; white-space: normal; }
+.hint { color: var(--fg-muted); font-size: 12px; }

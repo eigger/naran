@@ -11,6 +11,11 @@
 .mini { height: 22px; padding: 0 4px; font-size: 12px; }
 .dot { color: var(--diff-mod-mark); }
 .warn { padding: 6px 12px; background: var(--diff-mod-line); border-bottom: 1px solid var(--diff-mod-mark); }
+.banners { display: flex; flex-direction: column; border-bottom: 1px solid var(--border); }
+.banners:empty { display: none; }
+.banner { display: flex; align-items: center; gap: 6px; padding: 4px 10px; min-width: 0; background: var(--diff-mod-line); }
+.banner + .banner { border-top: 1px solid var(--border); }
+.bannerText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .body { flex: 1; min-height: 0; display: flex; position: relative; }
 .editor { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; background: var(--bg-canvas); text-align: center; padding: 24px; word-break: break-all; }

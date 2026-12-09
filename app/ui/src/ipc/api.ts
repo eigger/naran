@@ -4,6 +4,7 @@
 import type {
   CompareOptions,
   CompareResult,
+  DiffOptions,
   FileContent,
   FolderOptions,
   FolderProgress,
@@ -25,6 +26,8 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   return invoke<T>(cmd, args);
 }
 
+let watchSeq = 0;
+
 export const api = {
   openFile: (path: string, encoding?: string) => call<FileContent>("open_file", { path, encoding }),
   saveFile: (
@@ -36,9 +39,14 @@ export const api = {
     lineEndingRuns: EolRun[] | undefined,
     expectedFingerprint: string,
   ) => call<{ status: "saved" | "conflict"; fingerprint: string }>("save_file", { path, text, encoding, bom, lineEnding, lineEndingRuns, expectedFingerprint }),
+  fileFingerprint: (path: string) => call<string>("file_fingerprint", { path }),
+  /** `seq` orders calls of a tab: the backend drops one that arrives after a newer one. */
+  watchFiles: (tabId: string, paths: string[]) => call<void>("watch_files", { tabId, seq: ++watchSeq, paths }),
+  clearFileWatches: () => call<void>("clear_file_watches"),
   openCompare: (left: string, right: string, options?: CompareOptions) =>
     call<CompareResult>("open_compare", { left, right, options }),
-  diffText: (left: string, right: string) => call<number[]>("diff_text", { left, right }),
+  diffText: (left: string, right: string, options?: Partial<DiffOptions>) =>
+    call<number[]>("diff_text", { left, right, options }),
   classifyPaths: (left: string, right: string) => call<OpenRequest>("classify_paths", { left, right }),
   openFolderWindow: (left: string, right: string) => call<void>("open_folder_window", { left, right }),
   takeInitialRequests: () => call<OpenRequest[]>("take_initial_requests"),
@@ -64,6 +72,7 @@ async function listen<T>(name: string, handler: (payload: T) => void): Promise<U
 
 export const events = {
   onOpenRequest: (h: (r: OpenRequest) => void) => listen<OpenRequest>("open-request", h),
+  onFileChanged: (h: (e: { path: string }) => void) => listen<{ path: string }>("file-changed", h),
   onFolderProgress: (h: (p: FolderProgress) => void) => listen<FolderProgress>("folder-progress", h),
   onFolderResult: (h: (e: FolderResultEvent) => void) => listen<FolderResultEvent>("folder-result", h),
 };

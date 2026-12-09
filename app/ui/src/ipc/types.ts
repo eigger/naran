@@ -34,7 +34,13 @@ export interface CompareResult {
   identical: boolean | null;
 }
 
-export interface CompareOptions {
+export interface DiffOptions {
+  ignoreWhitespace: boolean;
+  ignoreCase: boolean;
+  ignoreBlankLines: boolean;
+}
+
+export interface CompareOptions extends Partial<DiffOptions> {
   leftEncoding?: string;
   rightEncoding?: string;
 }
@@ -89,6 +95,12 @@ export interface Settings {
   folderFilesOnly: boolean;
   /** Folder compare: verify file contents (true) or trust size + modification time (false). */
   compareContents: boolean;
+  /** File compare options, used as the starting point of new comparisons. */
+  ignoreWhitespace: boolean;
+  ignoreCase: boolean;
+  ignoreBlankLines: boolean;
+  /** File compare display option: draw spaces and tabs. */
+  showWhitespace: boolean;
   autoCheckUpdates: boolean;
 }
 
