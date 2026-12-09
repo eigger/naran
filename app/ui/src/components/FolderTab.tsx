@@ -162,6 +162,7 @@ export function FolderTab({ tab }: Props) {
         const target = e.target;
         if (target instanceof HTMLElement && (target.matches("input:not([type=checkbox]), select, textarea") || target.isContentEditable)) return;
         if (rows.length === 0) return;
+        e.preventDefault();
         const current = rows.findIndex((row) => row.node.path === selected);
         const next = current < 0 ? 0 : current + (key === "arrowdown" ? 1 : -1);
         selectRow(Math.max(0, Math.min(rows.length - 1, next)));
