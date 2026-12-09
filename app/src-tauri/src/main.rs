@@ -6,6 +6,7 @@ mod commands;
 mod finder;
 mod settings;
 mod updater;
+mod watcher;
 
 use std::path::PathBuf;
 
@@ -113,9 +114,13 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updater::UpdateState::new(runtime_lock))
         .manage(commands::AppState::with_initial(initial))
+        .manage(watcher::FileWatcher::default())
         .invoke_handler(tauri::generate_handler![
             commands::open_file,
             commands::save_file,
+            commands::file_fingerprint,
+            commands::watch_files,
+            commands::clear_file_watches,
             commands::open_compare,
             commands::diff_text,
             commands::classify_paths,

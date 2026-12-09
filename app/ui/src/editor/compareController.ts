@@ -473,6 +473,24 @@ export class CompareController {
     return this.views().some((v) => undoDepth(v.state) > 0 || redoDepth(v.state) > 0);
   }
 
+  /** Cursor and focus of the last focused view, to put back after the views were rebuilt. */
+  captureViewState(): { index: number; anchor: number; head: number; focused: boolean } | null {
+    const view = this.lastFocused;
+    const index = view ? this.views().indexOf(view) : -1;
+    if (!view || index < 0) return null;
+    const { anchor, head } = view.state.selection.main;
+    return { index, anchor, head, focused: view.hasFocus };
+  }
+
+  restoreViewState(state: { index: number; anchor: number; head: number; focused: boolean }) {
+    const view = this.views()[state.index];
+    if (!view) return;
+    const max = view.state.doc.length;
+    view.dispatch({ selection: { anchor: Math.min(state.anchor, max), head: Math.min(state.head, max) } });
+    this.lastFocused = view;
+    if (state.focused) view.focus();
+  }
+
   // --- Accessors --------------------------------------------------------------------------
 
   get currentMode(): Mode {

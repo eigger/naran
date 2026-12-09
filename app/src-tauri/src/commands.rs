@@ -11,11 +11,12 @@ use naran_core::io::{self, EolRun, FileContent, LineEnding};
 use naran_core::text_diff::{self, DiffOptions, DiffStats};
 use naran_core::Error;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::cli::{self, OpenRequest, RequestKind};
 use crate::finder;
 use crate::settings::{self, Settings};
+use crate::watcher::FileWatcher;
 
 /// Minimum spacing between `folder-progress` events.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(60);
@@ -112,6 +113,41 @@ pub async fn save_file(
             line_ending_runs.as_deref(),
             expected_fingerprint.as_deref().unwrap_or(""),
         )
+    })
+    .await
+}
+
+/// SHA-256 of the file's bytes as `FileContent::fingerprint` reports it, or "missing" when the
+/// file does not exist. Lets the UI tell a real external change from its own save.
+#[tauri::command]
+pub async fn file_fingerprint(app: AppHandle, path: String) -> Result<String, Error> {
+    blocking(move || app.state::<FileWatcher>().fingerprint(&path)).await
+}
+
+/// Sets the files watched for external changes on behalf of a tab (empty list: stop watching).
+/// `seq` grows with every call of a tab so calls that run out of order cannot undo newer ones.
+/// Runs on the blocking pool: registering a path on a slow or disconnected drive can take long.
+#[tauri::command]
+pub async fn watch_files(
+    app: AppHandle,
+    tab_id: String,
+    seq: u64,
+    paths: Vec<String>,
+) -> Result<(), Error> {
+    blocking(move || {
+        let watcher = app.state::<FileWatcher>();
+        watcher.set_paths(&app, &tab_id, seq, paths);
+        Ok(())
+    })
+    .await
+}
+
+/// Stops all file watching; called when the UI (re)starts.
+#[tauri::command]
+pub async fn clear_file_watches(app: AppHandle) -> Result<(), Error> {
+    blocking(move || {
+        app.state::<FileWatcher>().clear();
+        Ok(())
     })
     .await
 }
