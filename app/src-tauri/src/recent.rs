@@ -108,7 +108,7 @@ fn load_from(path: &Path) -> Vec<RecentEntry> {
         .filter(|e| !e.left.is_empty() && !e.right.is_empty())
         .collect();
     // Repair the order even if the file was edited by hand, then keep the newest duplicate.
-    valid.sort_by(|a, b| b.opened_ms.cmp(&a.opened_ms));
+    valid.sort_by_key(|e| std::cmp::Reverse(e.opened_ms));
     let mut out: Vec<RecentEntry> = Vec::new();
     for entry in valid {
         if !out.iter().any(|e| same_entry(e, &entry)) {
