@@ -10,6 +10,7 @@ import type { Key } from "../i18n";
 import { basename, errorMessage, formatSize } from "../util";
 import { Minimap } from "./Minimap";
 import { OptionsMenu } from "./OptionsMenu";
+import { detectLanguage, languageLabel, loadLanguage } from "../editor/language";
 import styles from "./FileTab.module.css";
 
 type Props = { tab: Extract<Tab, { kind: "file" }>; active: boolean };
@@ -48,6 +49,7 @@ export function FileTab({ tab, active }: Props) {
   const fontSize = useStore((s) => s.settings.fontSize);
   const collapseMin = useStore((s) => s.settings.collapseMinLines);
   const showWhitespace = useStore((s) => s.settings.showWhitespace);
+  const syntax = useStore((s) => s.settings.syntaxHighlight);
   const updateSettings = useStore((s) => s.updateSettings);
   const { setDirty, setMode: storeSetMode, setDiffOptions, toast, askConfirm, askDirty } = useStore.getState();
 
@@ -108,8 +110,9 @@ export function FileTab({ tab, active }: Props) {
   modeRef.current = tab.mode;
   const optionsRef = useRef<DiffOptions>(tab.options);
   optionsRef.current = tab.options;
-  const settingsRef = useRef({ fontSize, collapseMin, dark, lang, showWhitespace });
-  settingsRef.current = { fontSize, collapseMin, dark, lang, showWhitespace };
+  const settingsRef = useRef({ fontSize, collapseMin, dark, lang, showWhitespace, syntax });
+  settingsRef.current = { fontSize, collapseMin, dark, lang, showWhitespace, syntax };
+  const [langName, setLangName] = useState<string | null>(null);
 
   // --- Controller lifetime ------------------------------------------------------------------
   useEffect(() => {
@@ -120,6 +123,7 @@ export function FileTab({ tab, active }: Props) {
       collapseMinLines: s.collapseMin,
       dark: s.dark,
       showWhitespace: s.showWhitespace,
+      syntax: s.syntax,
       onRediffFailed: () => toast(useStore.getState().t("options.rediffFailed"), "error"),
       onStaleBlocked: () => toast(useStore.getState().t("options.rediffWait")),
       rediff: (left, right, options) => api.diffText(left, right, options),
@@ -192,6 +196,40 @@ export function FileTab({ tab, active }: Props) {
   useEffect(() => {
     ctrl?.setShowWhitespace(showWhitespace);
   }, [ctrl, showWhitespace, phase]);
+  useEffect(() => {
+    ctrl?.setSyntax(syntax);
+  }, [ctrl, syntax]);
+  // Each side gets its language from its own file name, then its shebang; loaded on demand.
+  // The controller keeps the languages across rebuilds (mode and option switches). The status
+  // bar only names a language once it has actually loaded.
+  useEffect(() => {
+    if (!ctrl || phase !== "ready") return;
+    let stale = false;
+    const first = (text = "") => text.slice(0, Math.max(0, text.indexOf("\n")) || 200).slice(0, 200);
+    setLangName(null);
+    // Highlighting is cosmetic: whatever goes wrong here must leave plain text, never an error.
+    const plain = () => {
+      if (!stale) ctrl.setLanguages(null, null);
+    };
+    try {
+      const descL = detectLanguage(tab.left, first(built.current?.left));
+      const descR = detectLanguage(tab.right, first(built.current?.right));
+      void Promise.all([descL && loadLanguage(descL), descR && loadLanguage(descR)])
+        .then(([l, r]) => {
+          if (stale) return;
+          ctrl.setLanguages(l || null, r || null);
+          const nameL = l && descL ? languageLabel(tab.left, descL) : null;
+          const nameR = r && descR ? languageLabel(tab.right, descR) : null;
+          setLangName(nameL && nameR && nameL !== nameR ? `${nameL} ↔ ${nameR}` : nameR || nameL);
+        })
+        .catch(plain);
+    } catch {
+      plain();
+    }
+    return () => {
+      stale = true;
+    };
+  }, [ctrl, phase, tab.left, tab.right]);
   useEffect(() => {
     ctrl?.setCollapse(collapseMin);
   }, [ctrl, collapseMin]);
@@ -697,8 +735,13 @@ export function FileTab({ tab, active }: Props) {
           label={t("options.display")}
           title={t("options.displayTitle")}
           disabled={!ready}
-          items={[{ key: "showWhitespace", label: t("options.showWhitespace"), hint: t("options.showWhitespaceTitle"), checked: showWhitespace }]}
-          onToggle={() => void updateSettings({ showWhitespace: !showWhitespace })}
+          items={[
+            { key: "showWhitespace", label: t("options.showWhitespace"), hint: t("options.showWhitespaceTitle"), checked: showWhitespace },
+            { key: "syntaxHighlight", label: t("options.syntax"), hint: t("options.syntaxTitle"), checked: syntax },
+          ]}
+          onToggle={(key) =>
+            void updateSettings(key === "syntaxHighlight" ? { syntaxHighlight: !syntax } : { showWhitespace: !showWhitespace })
+          }
         />
         <span className="sep" />
         <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.prev()} title={t("toolbar.prev")}>↑</button>
@@ -784,6 +827,11 @@ export function FileTab({ tab, active }: Props) {
         <span>{ready ? (snap.chunkCount === 0 ? t("file.identical") : t("status.diffs", { n: snap.chunkCount })) : ""}</span>
         {tab.mode === "unified" && ready && <span className="muted">{t("file.unifiedNote")}</span>}
         <span className={styles.grow} />
+        {ready && syntax && langName && (
+          <span className="muted" title={ctrl?.syntaxDisabledBySize ? t("syntax.tooBig") : undefined}>
+            {ctrl?.syntaxDisabledBySize ? t("syntax.tooBig") : t("syntax.language", { name: langName })}
+          </span>
+        )}
         {meta && !meta.left.isBinary && (
           <span>
             {meta.left.encoding}{meta.left.bom ? " BOM" : ""} · {lineLabel(meta.left)} ↔ {meta.right.encoding}{meta.right.bom ? " BOM" : ""} · {lineLabel(meta.right)}

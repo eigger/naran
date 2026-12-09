@@ -57,6 +57,8 @@ pub struct Settings {
     pub ignore_blank_lines: bool,
     /// File compare display option: draw spaces and tabs.
     pub show_whitespace: bool,
+    /// File compare display option: color the text by language (on by default).
+    pub syntax_highlight: bool,
     pub auto_check_updates: bool,
 }
 
@@ -78,6 +80,7 @@ impl Default for Settings {
             ignore_case: false,
             ignore_blank_lines: false,
             show_whitespace: false,
+            syntax_highlight: true,
             auto_check_updates: true,
         }
     }
@@ -210,6 +213,13 @@ impl Settings {
         take("showWhitespace", &mut |v| match v.as_bool() {
             Some(b) => {
                 out.show_whitespace = b;
+                true
+            }
+            None => false,
+        });
+        take("syntaxHighlight", &mut |v| match v.as_bool() {
+            Some(b) => {
+                out.syntax_highlight = b;
                 true
             }
             None => false,
@@ -444,6 +454,7 @@ mod tests {
         assert!(!lossy);
         assert!(!s.ignore_whitespace && !s.ignore_case && !s.ignore_blank_lines);
         assert!(!s.show_whitespace);
+        assert!(s.syntax_highlight);
         let (s, lossy) = Settings::from_value(&serde_json::json!({
             "ignoreWhitespace": true, "ignoreCase": true, "ignoreBlankLines": "yes"
         }));
@@ -454,6 +465,24 @@ mod tests {
         let path = dir.path().join("settings.json");
         let saved = Settings {
             ignore_blank_lines: true,
+            ..Settings::default()
+        };
+        save_to(&path, &saved).unwrap();
+        assert_eq!(load_from(&path), saved);
+    }
+
+    #[test]
+    fn syntax_highlight_round_trip_and_wrong_type() {
+        let (s, lossy) = Settings::from_value(&serde_json::json!({"syntaxHighlight": false}));
+        assert!(!lossy);
+        assert!(!s.syntax_highlight);
+        let (s, lossy) = Settings::from_value(&serde_json::json!({"syntaxHighlight": "off"}));
+        assert!(lossy);
+        assert!(s.syntax_highlight);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let saved = Settings {
+            syntax_highlight: false,
             ..Settings::default()
         };
         save_to(&path, &saved).unwrap();

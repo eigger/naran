@@ -40,6 +40,17 @@ button, input, select { font: inherit; color: inherit; }
 .cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText { background: var(--diff-del-word) !important; }
 .cm-merge-b .cm-changedText { background: var(--diff-add-word) !important; }
 .cm-merge-b .cm-deletedText { background: var(--diff-del-word) !important; }
+/* Syntax colors inside the stronger word highlight: the base palette is too faint there, so the
+   tokens use these variants (contrast 4.8:1 or more in light, 4.7:1 or more in dark; see docs/04). */
+.cm-changedText, .cm-deletedText {
+  --syn-keyword: #a0111f; --syn-comment: #4a525b; --syn-function: #6639ba; --syn-type: #783900;
+  --syn-tag: #0b5a22; --syn-punct: #3d444d; --syn-meta: #512a97;
+}
+:root[data-theme="dark"] .cm-changedText, :root[data-theme="dark"] .cm-deletedText {
+  --syn-keyword: #ffe0dd; --syn-string: #d6ecff; --syn-number: #cde7ff; --syn-comment: #e1e7ee;
+  --syn-function: #f0dcff; --syn-type: #ffd9b0; --syn-property: #cde7ff; --syn-tag: #d5ffdc;
+  --syn-punct: #e6edf3; --syn-meta: #f0dcff;
+}
 .cm-merge-a .cm-changedLineGutter, .cm-deletedLineGutter { background: var(--danger) !important; }
 .cm-merge-b .cm-changedLineGutter { background: var(--success) !important; }
 .cm-collapsedLines {

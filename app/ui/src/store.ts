@@ -74,6 +74,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ignoreCase: false,
   ignoreBlankLines: false,
   showWhitespace: false,
+  syntaxHighlight: true,
   autoCheckUpdates: true,
 };
 

@@ -101,6 +101,7 @@ export interface Settings {
   ignoreBlankLines: boolean;
   /** File compare display option: draw spaces and tabs. */
   showWhitespace: boolean;
+  syntaxHighlight: boolean;
   autoCheckUpdates: boolean;
 }
 
