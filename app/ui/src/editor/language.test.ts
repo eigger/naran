@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { LanguageDescription } from "@codemirror/language";
 import { CompareController } from "./compareController";
 import { NO_DIFF_OPTIONS, diffLinesWith } from "./diffOptions";
-import { SYNTAX_MAX_CHARS, SYNTAX_MAX_LINES, detectLanguage, exceedsSyntaxLimit, loadLanguage, shebangInterpreter } from "./language";
+import { SYNTAX_MAX_CHARS, SYNTAX_MAX_LINES, detectLanguage, exceedsSyntaxLimit, languageLabel, loadLanguage, shebangInterpreter } from "./language";
 
 const name = (p: string, first = "") => detectLanguage(p, first)?.name ?? null;
 const loadJs = async () => (await loadLanguage(detectLanguage("a.js")!))!;
@@ -48,6 +48,12 @@ describe("language detection", () => {
     expect(name("tool", "#!/usr/bin/env -S node --no-warnings")).toBe("JavaScript");
     expect(name("tool", "echo hi")).toBeNull();
     expect(name("main.rs", "#!/bin/bash")).toBe("Rust");
+  });
+
+  it("labels approximated formats with the file kind", () => {
+    expect(languageLabel("src/Makefile", detectLanguage("Makefile")!)).toBe("Makefile (Shell)");
+    expect(languageLabel("App.csproj", detectLanguage("App.csproj")!)).toBe(".csproj (XML)");
+    expect(languageLabel("a/main.RS", detectLanguage("main.RS")!)).toBe("Rust");
   });
 
   it("parses interpreters", () => {
@@ -152,6 +158,26 @@ describe("controller", () => {
     expect(deleted()).toBe(plain);
     c.setSyntax(true);
     expect(deleted()).toBe(colored);
+    c.destroy();
+  });
+
+  it("does not rebuild the unified view when the effective language does not change", async () => {
+    const { c, parent } = make();
+    const a = "const a = 1;\nconst gone = 2;\nconst c = 3;";
+    const b = "const a = 1;\nconst c = 3;";
+    c.build("unified", a, b, diffLinesWith(a, b, NO_DIFF_OPTIONS), true);
+    const widget = () => parent.querySelector(".cm-deletedChunk");
+    const before = widget()!;
+    c.setSyntax(false); // no language yet: nothing in effect changes
+    c.setSyntax(true);
+    c.setLanguages(null, null);
+    expect(widget()).toBe(before);
+    const js = await loadJs();
+    c.setLanguages(js, js); // right side changes: rebuild
+    const colored = widget()!;
+    expect(colored).not.toBe(before);
+    c.setLanguages(null, js); // only the (unused) left side changes: no rebuild
+    expect(widget()).toBe(colored);
     c.destroy();
   });
 

@@ -188,6 +188,9 @@ export class CompareController {
   private languageB = new Compartment();
   private supportA: LanguageSupport | null = null;
   private supportB: LanguageSupport | null = null;
+  /** What each pane's view currently has (the effective language), to skip no-op reconfigures. */
+  private appliedA: LanguageSupport | null = null;
+  private appliedB: LanguageSupport | null = null;
   /** Either document is above the highlight size limit (decided on every build). */
   private syntaxTooBig = false;
   /** Wraps `unifiedMergeView` so its collapse settings can be reconfigured in place. */
@@ -234,6 +237,8 @@ export class CompareController {
     this.locked = false;
     this.building = true;
     this.syntaxTooBig = exceedsSyntaxLimit(sizeOf(left), sizeOf(right));
+    this.appliedA = this.effective("a");
+    this.appliedB = this.effective("b");
     const override = makeOverride(left, right, hunks, diffOptions);
     this.override = override;
     const diffConfig = diffConfigFor(override, diffOptions);
@@ -610,11 +615,28 @@ export class CompareController {
     return this.opts.syntax !== false && !this.syntaxTooBig && support ? [support, syntaxHighlighting(syntaxStyle)] : [];
   }
 
+  /** The language that is actually in effect for a pane (null = none: off, too big, or plain). */
+  private effective(side: "a" | "b"): LanguageSupport | null {
+    const support = side === "a" ? this.supportA : this.supportB;
+    return this.opts.syntax !== false && !this.syntaxTooBig ? support : null;
+  }
+
+  /**
+   * Pushes the effective languages into the views. A pane whose effective language did not change
+   * is left alone; in particular the unified extension is rebuilt only when the right side changed
+   * (the rebuild re-runs the chunk diff and re-collapses unchanged regions).
+   */
   private applySyntax() {
+    const a = this.effective("a");
+    const b = this.effective("b");
+    const changedA = a !== this.appliedA;
+    const changedB = b !== this.appliedB;
+    this.appliedA = a;
+    this.appliedB = b;
     if (this.mv) {
-      this.mv.a.dispatch({ effects: this.languageA.reconfigure(this.syntaxExtension("a")) });
-      this.mv.b.dispatch({ effects: this.languageB.reconfigure(this.syntaxExtension("b")) });
-    } else if (this.uv && this.override) {
+      if (changedA) this.mv.a.dispatch({ effects: this.languageA.reconfigure(this.syntaxExtension("a")) });
+      if (changedB) this.mv.b.dispatch({ effects: this.languageB.reconfigure(this.syntaxExtension("b")) });
+    } else if (this.uv && this.override && changedB) {
       this.uv.dispatch({ effects: this.languageB.reconfigure(this.syntaxExtension("b")) });
       // The widgets of deleted lines are built once per chunk from the language of the state at
       // that moment, so they only pick up a language change when the unified extension (and its

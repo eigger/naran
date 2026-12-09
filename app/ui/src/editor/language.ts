@@ -71,6 +71,23 @@ export function shebangInterpreter(firstLine: string): string | null {
   return name || null;
 }
 
+/** Key into EXTRA_MATCHES for a lowercase file name (whole name first, then extension). */
+function extraKey(lower: string): string | null {
+  if (lower in EXTRA_MATCHES) return lower;
+  const ext = lower.slice(lower.lastIndexOf(".") + 1);
+  return ext in EXTRA_MATCHES ? ext : null;
+}
+
+/** Status bar label: the language name, plus the file kind when it is only approximated ("Makefile (Shell)"). */
+export function languageLabel(path: string, desc: LanguageDescription): string {
+  const name = path.split(/[\\/]/).pop() ?? path;
+  const lower = name.toLowerCase();
+  if (LanguageDescription.matchFilename(languages, name) || LanguageDescription.matchFilename(languages, lower)) return desc.name;
+  const key = extraKey(lower);
+  if (!key) return desc.name;
+  return `${key === lower ? name : "." + key} (${desc.name})`;
+}
+
 /**
  * Picks a language for a file: by file name (extension or well-known names like `Dockerfile`),
  * then by the shebang of the first line. Returns null for plain text.
@@ -85,7 +102,8 @@ export function detectLanguage(
   const lower = name.toLowerCase();
   const byName = LanguageDescription.matchFilename(available, name) ?? LanguageDescription.matchFilename(available, lower);
   if (byName) return byName;
-  const extra = EXTRA_MATCHES[lower] ?? EXTRA_MATCHES[lower.slice(lower.lastIndexOf(".") + 1)];
+  const key = extraKey(lower);
+  const extra = key ? EXTRA_MATCHES[key] : undefined;
   const byExtra = extra ? LanguageDescription.matchLanguageName(available, extra, false) : null;
   if (byExtra) return byExtra;
   const interpreter = shebangInterpreter(firstLine);

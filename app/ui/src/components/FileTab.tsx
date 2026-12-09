@@ -10,7 +10,7 @@ import type { Key } from "../i18n";
 import { basename, errorMessage, formatSize } from "../util";
 import { Minimap } from "./Minimap";
 import { OptionsMenu } from "./OptionsMenu";
-import { detectLanguage, loadLanguage } from "../editor/language";
+import { detectLanguage, languageLabel, loadLanguage } from "../editor/language";
 import styles from "./FileTab.module.css";
 
 type Props = { tab: Extract<Tab, { kind: "file" }>; active: boolean };
@@ -212,7 +212,9 @@ export function FileTab({ tab, active }: Props) {
     void Promise.all([descL && loadLanguage(descL), descR && loadLanguage(descR)]).then(([l, r]) => {
       if (stale) return;
       ctrl.setLanguages(l || null, r || null);
-      setLangName((r && descR?.name) || (l && descL?.name) || null);
+      const nameL = l && descL ? languageLabel(tab.left, descL) : null;
+      const nameR = r && descR ? languageLabel(tab.right, descR) : null;
+      setLangName(nameL && nameR && nameL !== nameR ? `${nameL} ↔ ${nameR}` : nameR || nameL);
     });
     return () => {
       stale = true;
