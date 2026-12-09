@@ -99,15 +99,17 @@ pub async fn save_file(
     bom: bool,
     line_ending: LineEnding,
     line_ending_runs: Option<Vec<EolRun>>,
-) -> Result<(), Error> {
+    expected_fingerprint: Option<String>,
+) -> Result<io::SaveOutcome, Error> {
     blocking(move || {
-        io::save_file_with_endings(
-            &path,
+        io::save_file_checked(
+            Path::new(&path),
             &text,
             &encoding,
             bom,
             line_ending,
             line_ending_runs.as_deref(),
+            expected_fingerprint.as_deref().unwrap_or(""),
         )
     })
     .await

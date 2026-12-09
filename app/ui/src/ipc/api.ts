@@ -31,8 +31,9 @@ export const api = {
     encoding: string,
     bom: boolean,
     lineEnding: LineEnding,
-    lineEndingRuns?: EolRun[],
-  ) => call<void>("save_file", { path, text, encoding, bom, lineEnding, lineEndingRuns }),
+    lineEndingRuns: EolRun[] | undefined,
+    expectedFingerprint: string,
+  ) => call<{ status: "saved" | "conflict"; fingerprint: string }>("save_file", { path, text, encoding, bom, lineEnding, lineEndingRuns, expectedFingerprint }),
   openCompare: (left: string, right: string, options?: CompareOptions) =>
     call<CompareResult>("open_compare", { left, right, options }),
   diffText: (left: string, right: string) => call<number[]>("diff_text", { left, right }),

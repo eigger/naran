@@ -16,6 +16,7 @@ export interface FileContent {
   isBinary: boolean;
   hasDecodeErrors: boolean;
   size: number;
+  fingerprint: string;
 }
 
 export interface DiffStats {
@@ -67,10 +68,12 @@ export interface Settings {
   collapseMinLines: number;
   excludeNames: string[];
   fileFilter: FileFilter;
+  filePatterns: string | null;
   fileViewMode: ViewMode;
   folderStatuses: EntryStatus[];
   /** Folder compare: verify file contents (true) or trust size + modification time (false). */
   compareContents: boolean;
+  autoCheckUpdates: boolean;
 }
 
 export type EntryKind = "file" | "dir" | "link";
@@ -133,4 +136,5 @@ export interface FolderOptions {
   mtimeToleranceMs?: number;
   excludeNames?: string[];
   fileFilter?: FileFilter;
+  filePatterns?: string;
 }

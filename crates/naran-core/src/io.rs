@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use encoding_rs::{Encoding, UTF_16BE, UTF_16LE, UTF_8};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
 
@@ -89,6 +90,7 @@ pub struct FileContent {
     pub has_decode_errors: bool,
     /// Size of the file in bytes.
     pub size: u64,
+    pub fingerprint: String,
 }
 
 /// Reads and decodes a file, auto-detecting the encoding.
@@ -208,6 +210,7 @@ fn binary_result(bytes: &[u8]) -> FileContent {
         is_binary: true,
         has_decode_errors: false,
         size: bytes.len() as u64,
+        fingerprint: fingerprint(bytes),
     }
 }
 
@@ -248,6 +251,7 @@ fn decode_with(bytes: &[u8], enc: &'static Encoding, bom_len: usize, bom: bool) 
         is_binary: false,
         has_decode_errors: had_errors,
         size: bytes.len() as u64,
+        fingerprint: fingerprint(bytes),
     }
 }
 
@@ -424,6 +428,212 @@ pub fn save_file_with_endings(
     write_atomic(path, &bytes)
 }
 
+pub fn fingerprint(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+pub fn save_file_checked(
+    path: &Path,
+    text: &str,
+    encoding: &str,
+    bom: bool,
+    line_ending: LineEnding,
+    runs: Option<&[EolRun]>,
+    expected: &str,
+) -> Result<SaveOutcome> {
+    let bytes = encode_text_with_endings(text, encoding, bom, line_ending, runs)?;
+    write_atomic_checked(path, &bytes, Some(expected))
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum SaveOutcome {
+    Saved { fingerprint: String },
+    Conflict { fingerprint: String },
+}
+
+fn open_for_save_check(path: &Path) -> std::io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
+
+        // Deny in-place writers while allowing ReplaceFileW to open the old file for deletion.
+        options.share_mode(FILE_SHARE_DELETE | FILE_SHARE_READ);
+    }
+    options.open(path)
+}
+
+fn open_disk_state(path: &Path) -> Result<Option<fs::File>> {
+    match open_for_save_check(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Error::io(path, e)),
+    }
+}
+
+fn disk_fingerprint(path: &Path, file: Option<&mut fs::File>) -> Result<String> {
+    match file {
+        Some(file) => {
+            let mut digest = Sha256::new();
+            std::io::copy(file, &mut digest).map_err(|e| Error::io(path, e))?;
+            Ok(format!("{:x}", digest.finalize()))
+        }
+        None => Ok("missing".into()),
+    }
+}
+
+#[cfg(windows)]
+struct SaveLock(std::os::windows::io::OwnedHandle);
+
+#[cfg(windows)]
+impl SaveLock {
+    fn acquire() -> std::io::Result<Self> {
+        use std::os::windows::io::FromRawHandle;
+        use windows_sys::Win32::Foundation::{WAIT_ABANDONED, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{
+            CreateMutexExW, WaitForSingleObject, INFINITE, MUTEX_MODIFY_STATE,
+            SYNCHRONIZATION_SYNCHRONIZE,
+        };
+
+        // One mutex covers aliased paths as well as separate Naran processes in this session.
+        let name: Vec<u16> = "Local\\Naran.CheckedSave.5ef75586"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        // SAFETY: name is NUL-terminated and the optional security attributes are null.
+        let raw = unsafe {
+            CreateMutexExW(
+                std::ptr::null(),
+                name.as_ptr(),
+                0,
+                MUTEX_MODIFY_STATE | SYNCHRONIZATION_SYNCHRONIZE,
+            )
+        };
+        if raw.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: CreateMutexExW returned a valid handle owned by this thread.
+        let handle = unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(raw) };
+        // SAFETY: handle remains valid until ownership is released and the guard is dropped.
+        match unsafe { WaitForSingleObject(raw, INFINITE) } {
+            WAIT_OBJECT_0 | WAIT_ABANDONED => Ok(Self(handle)),
+            _ => Err(std::io::Error::last_os_error()),
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for SaveLock {
+    fn drop(&mut self) {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::Threading::ReleaseMutex;
+
+        // SAFETY: this private guard is acquired and dropped on the same thread.
+        unsafe { ReleaseMutex(self.0.as_raw_handle()) };
+    }
+}
+
+#[cfg(not(windows))]
+struct SaveLock;
+
+#[cfg(not(windows))]
+impl SaveLock {
+    fn acquire() -> std::io::Result<std::sync::MutexGuard<'static, ()>> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock()
+            .map_err(|_| std::io::Error::other("save lock poisoned"))
+    }
+}
+
+fn verify_save_target(path: &Path, target: &Path) -> Result<()> {
+    if resolve_target(path)? == target {
+        Ok(())
+    } else {
+        Err(Error::io(
+            path,
+            std::io::Error::other("save target changed"),
+        ))
+    }
+}
+
+#[cfg(windows)]
+fn windows_file_id(file: &fs::File) -> std::io::Result<(u32, u32, u32)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    };
+
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: file owns a live handle and info is writable for the duration of the call.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok((
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+    ))
+}
+
+fn save_checked_temp(
+    path: &Path,
+    target: &Path,
+    tmp: tempfile::TempPath,
+    expected: &str,
+    saved: String,
+) -> Result<SaveOutcome> {
+    let _lock = SaveLock::acquire().map_err(|e| Error::io(path, e))?;
+    verify_save_target(path, target)?;
+    let mut current = open_disk_state(target)?;
+    let observed = disk_fingerprint(target, current.as_mut())?;
+    if observed != expected {
+        return Ok(SaveOutcome::Conflict {
+            fingerprint: observed,
+        });
+    }
+    verify_save_target(path, target)?;
+    if let Some(file) = current.as_ref() {
+        let metadata = file.metadata().map_err(|e| Error::io(target, e))?;
+        #[cfg(windows)]
+        {
+            // Another process may rename the path despite the write-sharing restriction.
+            // Reopen it after hashing to catch paths swapped while checking a large file.
+            let mut latest = open_disk_state(target)?;
+            let latest_id = latest
+                .as_ref()
+                .map(windows_file_id)
+                .transpose()
+                .map_err(|e| Error::io(target, e))?;
+            let current_id = windows_file_id(file).map_err(|e| Error::io(target, e))?;
+            if latest_id != Some(current_id) {
+                return Ok(SaveOutcome::Conflict {
+                    fingerprint: disk_fingerprint(target, latest.as_mut())?,
+                });
+            }
+        }
+        // Keep the read handle alive across replacement so Windows continues to deny writers.
+        // Path-based ReplaceFileW can still race with an uncoordinated rename after revalidation.
+        replace_target(&tmp, target, Some(&metadata))?;
+    } else if let Some(fingerprint) = persist_missing_target(tmp, target)? {
+        return Ok(SaveOutcome::Conflict { fingerprint });
+    }
+    Ok(SaveOutcome::Saved { fingerprint: saved })
+}
+
+fn persist_missing_target(tmp: tempfile::TempPath, target: &Path) -> Result<Option<String>> {
+    match tmp.persist_noclobber(target) {
+        Ok(()) => Ok(None),
+        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let mut current = open_disk_state(target)?;
+            disk_fingerprint(target, current.as_mut()).map(Some)
+        }
+        Err(e) => Err(Error::io(target, e.error)),
+    }
+}
+
 /// Resolves a symlink to the file it points at so the link itself is never replaced.
 fn resolve_target(path: &Path) -> Result<PathBuf> {
     match fs::symlink_metadata(path) {
@@ -453,7 +663,7 @@ fn strip_verbatim(p: PathBuf) -> PathBuf {
     p
 }
 
-/// Writes bytes so that a failure at any point leaves the original file untouched:
+/// Stages and flushes the new bytes before replacing the original file:
 ///
 /// 1. the data goes to a temp file in the same folder and is flushed to disk;
 /// 2. only then the temp file replaces the target (Windows: `ReplaceFileW`, which keeps
@@ -465,6 +675,10 @@ fn strip_verbatim(p: PathBuf) -> PathBuf {
 /// real target is replaced. Read-only targets are rejected before anything is written.
 /// Needs permission to create files in the target's folder.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    write_atomic_checked(path, bytes, None).map(|_| ())
+}
+
+fn write_atomic_checked(path: &Path, bytes: &[u8], expected: Option<&str>) -> Result<SaveOutcome> {
     let target = resolve_target(path)?;
     let existing = match fs::metadata(&target) {
         Ok(m) => Some(m),
@@ -499,7 +713,12 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
         .map_err(|e| Error::io(&target, e))?;
     // Closes the handle but keeps (and, on failure, deletes) the file.
     let tmp_path = tmp.into_temp_path();
-    replace_target(&tmp_path, &target, existing.as_ref())
+    let saved = fingerprint(bytes);
+    if let Some(expected) = expected {
+        return save_checked_temp(path, &target, tmp_path, expected, saved);
+    }
+    replace_target(&tmp_path, &target, existing.as_ref())?;
+    Ok(SaveOutcome::Saved { fingerprint: saved })
 }
 
 #[cfg(windows)]
@@ -574,6 +793,119 @@ mod tests {
         .unwrap();
         assert_eq!(back, bytes, "round trip must be byte exact");
         c
+    }
+
+    #[test]
+    fn checked_save_detects_changes_deletion_and_retries() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("file.txt");
+        fs::write(&path, b"original\r\n").unwrap();
+        let opened = read_file(&path).unwrap();
+        fs::write(&path, b"original\n").unwrap();
+        let save = |expected: &str| {
+            save_file_checked(
+                &path,
+                "edited\n",
+                "UTF-8",
+                false,
+                LineEnding::CrLf,
+                None,
+                expected,
+            )
+            .unwrap()
+        };
+        let observed = match save(&opened.fingerprint) {
+            SaveOutcome::Conflict { fingerprint } => fingerprint,
+            _ => panic!("external edit must conflict"),
+        };
+        assert_eq!(fs::read(&path).unwrap(), b"original\n");
+        fs::write(&path, b"changed again").unwrap();
+        assert!(matches!(save(&observed), SaveOutcome::Conflict { .. }));
+        fs::remove_file(&path).unwrap();
+        assert!(
+            matches!(save(&observed), SaveOutcome::Conflict { fingerprint } if fingerprint == "missing")
+        );
+        let saved = match save("missing") {
+            SaveOutcome::Saved { fingerprint } => fingerprint,
+            _ => panic!("explicit recreation should save"),
+        };
+        assert_eq!(fs::read(&path).unwrap(), b"edited\r\n");
+        assert_eq!(saved, read_file(&path).unwrap().fingerprint);
+        assert!(matches!(save(&saved), SaveOutcome::Saved { .. }));
+    }
+
+    #[test]
+    fn simultaneous_checked_saves_of_the_same_version_conflict() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("file.txt");
+        fs::write(&path, b"original").unwrap();
+        let expected = read_file(&path).unwrap().fingerprint;
+        let start = std::sync::Barrier::new(2);
+        let (first, second) = std::thread::scope(|scope| {
+            let save = |text| {
+                start.wait();
+                save_file_checked(&path, text, "UTF-8", false, LineEnding::Lf, None, &expected)
+                    .unwrap()
+            };
+            let first = scope.spawn(move || save("first"));
+            let second = scope.spawn(move || save("second"));
+            (first.join().unwrap(), second.join().unwrap())
+        });
+        let (saved, observed) = match (first, second) {
+            (
+                SaveOutcome::Saved { fingerprint: saved },
+                SaveOutcome::Conflict {
+                    fingerprint: observed,
+                },
+            )
+            | (
+                SaveOutcome::Conflict {
+                    fingerprint: observed,
+                },
+                SaveOutcome::Saved { fingerprint: saved },
+            ) => (saved, observed),
+            results => panic!("expected one save and one conflict, got {results:?}"),
+        };
+        assert_eq!(saved, observed);
+        assert_eq!(saved, read_file(&path).unwrap().fingerprint);
+    }
+
+    #[test]
+    fn publishing_a_missing_target_cannot_overwrite_a_new_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("file.txt");
+        let mut staged = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+        staged.write_all(b"local edits").unwrap();
+        fs::write(&path, b"external recreation").unwrap();
+
+        let observed = persist_missing_target(staged.into_temp_path(), &path).unwrap();
+
+        assert_eq!(observed, Some(fingerprint(b"external recreation")));
+        assert_eq!(fs::read(&path).unwrap(), b"external recreation");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn checked_save_refuses_an_existing_writer_even_when_bytes_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("file.txt");
+        fs::write(&path, b"original").unwrap();
+        let expected = read_file(&path).unwrap().fingerprint;
+        let writer = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        let result = save_file_checked(
+            &path,
+            "new",
+            "UTF-8",
+            false,
+            LineEnding::Lf,
+            None,
+            &expected,
+        );
+        assert!(
+            matches!(result, Err(Error::Io { source, .. }) if source.raw_os_error() == Some(32))
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        drop(writer);
     }
 
     #[test]

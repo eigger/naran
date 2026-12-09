@@ -91,7 +91,6 @@ export function Welcome({ tab }: Props) {
             {t("welcome.compare")}
           </button>
         </div>
-        <p className={`muted ${styles.recent}`}>{t("welcome.recent")}</p>
       </div>
     </div>
   );

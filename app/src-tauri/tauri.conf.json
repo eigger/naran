@@ -28,7 +28,14 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdGNTI5QUY4NkQ4OUE1OUQKUldTZHBZbHQrSnBTZnlxYUlxNW04MWpxOUZPVy85ZUpVTC9jUGR2SSs0VnRRZHk1RitlUWU5M0cK"
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdGNTI5QUY4NkQ4OUE1OUQKUldTZHBZbHQrSnBTZnlxYUlxNW04MWpxOUZPVy85ZUpVTC9jUGR2SSs0VnRRZHk1RitlUWU5M0cK",
+      "endpoints": [
+        "https://github.com/eigger/naran/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
     }
   },
   "bundle": {

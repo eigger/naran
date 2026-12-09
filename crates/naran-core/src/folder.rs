@@ -52,6 +52,8 @@ pub struct FolderOptions {
     pub exclude_names: Vec<String>,
     /// File types included in the comparison.
     pub file_filter: FileFilter,
+    /// Semicolon-separated whole-filename wildcards; overrides the legacy preset when present.
+    pub file_patterns: Option<String>,
     /// Match names case-insensitively. Defaults to `true` on Windows.
     pub case_insensitive: bool,
     /// Entries per streamed batch.
@@ -67,6 +69,7 @@ impl Default for FolderOptions {
             mtime_tolerance_ms: 0,
             exclude_names: Vec::new(),
             file_filter: FileFilter::All,
+            file_patterns: None,
             case_insensitive: cfg!(windows),
             batch_size: 500,
             threads: 4,
@@ -89,87 +92,57 @@ pub enum FileFilter {
 }
 
 impl FileFilter {
-    fn matches(self, name: &str) -> bool {
-        const CPP: &[&str] = &[
-            "c", "cc", "cpp", "cxx", "h", "hh", "hpp", "hxx", "inl", "ipp", "ixx", "cppm", "tpp",
-            "sln", "slnx", "vcxproj", "vcproj", "filters", "props", "targets", "cmake", "def",
-        ];
-        const MFC_RESOURCES: &[&str] =
-            &["rc", "rc2", "ico", "cur", "bmp", "manifest", "dlg", "rgs"];
-        let name = name.to_ascii_lowercase();
-        let extension = Path::new(&name).extension().and_then(|ext| ext.to_str());
-        match self {
-            Self::All => true,
-            Self::Csharp => matches!(
-                extension,
-                Some(
-                    "cs" | "csx"
-                        | "sln"
-                        | "slnx"
-                        | "csproj"
-                        | "props"
-                        | "targets"
-                        | "xaml"
-                        | "axaml"
-                        | "resx"
-                        | "config"
-                        | "razor"
-                        | "cshtml"
-                )
-            ),
-            Self::Cpp | Self::Mfc => {
-                name == "cmakelists.txt"
-                    || extension.is_some_and(|ext| {
-                        CPP.contains(&ext) || (self == Self::Mfc && MFC_RESOURCES.contains(&ext))
-                    })
-            }
-            Self::Java => {
-                matches!(
-                    extension,
-                    Some("java" | "kt" | "kts" | "gradle" | "properties")
-                ) || name == "pom.xml"
-            }
-            Self::Python => {
-                matches!(extension, Some("py" | "pyi" | "pyw"))
-                    || matches!(
-                        name.as_str(),
-                        "pyproject.toml"
-                            | "requirements.txt"
-                            | "pipfile"
-                            | "pipfile.lock"
-                            | "poetry.lock"
-                            | "uv.lock"
-                            | "setup.cfg"
-                    )
-            }
-            Self::Web => matches!(
-                extension,
-                Some(
-                    "js" | "jsx"
-                        | "mjs"
-                        | "cjs"
-                        | "ts"
-                        | "tsx"
-                        | "mts"
-                        | "cts"
-                        | "html"
-                        | "htm"
-                        | "css"
-                        | "scss"
-                        | "sass"
-                        | "less"
-                        | "vue"
-                        | "svelte"
-                        | "astro"
-                        | "json"
-                )
-            ),
-            Self::Rust => {
-                matches!(extension, Some("rs"))
-                    || matches!(name.as_str(), "cargo.toml" | "cargo.lock")
-            }
+    fn patterns(self) -> &'static str {
+        static PRESETS: std::sync::OnceLock<HashMap<String, String>> = std::sync::OnceLock::new();
+        let presets = PRESETS.get_or_init(|| {
+            serde_json::from_str(include_str!("filter-presets.json")).expect("valid filter presets")
+        });
+        let key = match self {
+            Self::All => "all",
+            Self::Csharp => "csharp",
+            Self::Cpp => "cpp",
+            Self::Mfc => "mfc",
+            Self::Java => "java",
+            Self::Python => "python",
+            Self::Web => "web",
+            Self::Rust => "rust",
+        };
+        &presets[key]
+    }
+}
+
+/// Whole-name glob matcher supporting only '*' and '?'.
+fn wildcard_matches(p: &[char], n: &[char], case_insensitive: bool) -> bool {
+    let same_char = |a: char, b: char| {
+        a == b
+            || (case_insensitive
+                && if a.is_ascii() && b.is_ascii() {
+                    a.eq_ignore_ascii_case(&b)
+                } else {
+                    a.to_lowercase().eq(b.to_lowercase())
+                })
+    };
+    let (mut pi, mut ni, mut star, mut retry) = (0, 0, None, 0);
+    while ni < n.len() {
+        if pi < p.len() && (p[pi] == '?' || same_char(p[pi], n[ni])) {
+            pi += 1;
+            ni += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = Some(pi);
+            pi += 1;
+            retry = ni;
+        } else if let Some(i) = star {
+            retry += 1;
+            ni = retry;
+            pi = i + 1;
+        } else {
+            return false;
         }
     }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -421,14 +394,39 @@ struct Pair {
 }
 
 fn apply_file_filter(map: &mut BTreeMap<String, Pair>, opts: &FolderOptions) {
-    if opts.file_filter == FileFilter::All {
+    let text = opts
+        .file_patterns
+        .as_deref()
+        .unwrap_or_else(|| opts.file_filter.patterns());
+    let patterns: Vec<&str> = text
+        .split(';')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    if patterns.is_empty() || patterns.contains(&"*") {
         return;
     }
+    let patterns: Vec<Vec<char>> = patterns
+        .iter()
+        .map(|pattern| pattern.chars().collect())
+        .collect();
+    // Legacy presets were case-insensitive on every platform.
+    let insensitive = opts.case_insensitive || opts.file_patterns.is_none();
     let mut included = HashSet::new();
+    let mut name = Vec::new();
     for (key, pair) in map.iter() {
         if ![&pair.left, &pair.right].into_iter().flatten().any(|side| {
-            side.error.is_some()
-                || (side.info.kind != EntryKind::Dir && opts.file_filter.matches(&side.name))
+            if side.error.is_some() {
+                return true;
+            }
+            if side.info.kind == EntryKind::Dir {
+                return false;
+            }
+            name.clear();
+            name.extend(side.name.chars());
+            patterns
+                .iter()
+                .any(|pattern| wildcard_matches(pattern, &name, insensitive))
         }) {
             continue;
         }

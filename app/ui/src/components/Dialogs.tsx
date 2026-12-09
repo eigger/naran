@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useStore } from "../store";
 import type { Settings } from "../ipc/types";
 import styles from "./Dialogs.module.css";
+import { UpdateSettings } from "./UpdateSettings";
 
 export function Toasts() {
   const toasts = useStore((s) => s.toasts);
@@ -43,10 +44,10 @@ export function DialogHost() {
             <h2>{dialog.title}</h2>
             <p>{dialog.body}</p>
             <div className={styles.actions}>
-              <button className="btn" onClick={() => dialog.resolve("cancel")}>{t("dirty.cancel")}</button>
+              <button className="btn" autoFocus={dialog.safeDefault} onClick={() => dialog.resolve("cancel")}>{t("dirty.cancel")}</button>
               <button className="btn" onClick={() => dialog.resolve("discard")}>{dialog.discardLabel}</button>
               {dialog.saveLabel && (
-                <button className="btn primary" autoFocus onClick={() => dialog.resolve("save")}>{dialog.saveLabel}</button>
+                <button className="btn primary" autoFocus={!dialog.safeDefault} onClick={() => dialog.resolve("save")}>{dialog.saveLabel}</button>
               )}
             </div>
           </>
@@ -55,8 +56,8 @@ export function DialogHost() {
           <>
             <p>{dialog.body}</p>
             <div className={styles.actions}>
-              <button className="btn" onClick={() => dialog.resolve(false)}>{t("common.cancel")}</button>
-              <button className="btn primary" autoFocus onClick={() => dialog.resolve(true)}>{t("common.ok")}</button>
+              <button className="btn" autoFocus={dialog.safeDefault} onClick={() => dialog.resolve(false)}>{t("common.cancel")}</button>
+              <button className="btn primary" autoFocus={!dialog.safeDefault} onClick={() => dialog.resolve(true)}>{dialog.okLabel ?? t("common.ok")}</button>
             </div>
           </>
         )}
@@ -101,6 +102,7 @@ function SettingsPanel() {
         <label>{t("settings.exclude")}</label>
         <input className="input" value={exclude} onChange={(e) => setExclude(e.target.value)} onBlur={commitExclude} />
       </div>
+      <UpdateSettings />
       <div className={styles.actions}>
         <button className="btn primary" onClick={() => { commitExclude(); close(); }}>{t("common.close")}</button>
       </div>

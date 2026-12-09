@@ -20,6 +20,8 @@ tauri-plugin-dialog = "2"
 serde.workspace = true
 serde_json.workspace = true
 naran-core = { path = "../../crates/naran-core" }
+tauri-plugin-updater = "2"
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 
 [dev-dependencies]
 tempfile.workspace = true

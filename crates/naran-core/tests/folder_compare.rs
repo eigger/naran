@@ -181,6 +181,45 @@ fn file_presets_filter_verdicts_and_keep_matching_ancestors() {
 }
 
 #[test]
+fn custom_patterns_filter_files_keep_ancestors_and_exclusions() {
+    let (_t, l, r) = setup();
+    for root in [&l, &r] {
+        write(root, "src/APP.CS", b"same");
+        write(root, "src/test1.xaml", b"same");
+        write(root, "src/testİ.xaml", b"same");
+        write(root, "CMakeLists.txt", b"same");
+        write(root, "src/test12.xaml", b"ignored");
+        write(root, "src/app.cs.bak", b"ignored");
+        write(root, ".git/hidden.cs", b"ignored");
+    }
+    write(&l, "src/extra.cs", b"left");
+    let mut opts = FolderOptions {
+        file_filter: FileFilter::Web,
+        file_patterns: Some(" *.cs ; test?.xaml ; CMakeLists.txt ;; ".into()),
+        case_insensitive: true,
+        exclude_names: vec![".git".into()],
+        ..Default::default()
+    };
+    let (entries, summary) = compare_folders_collect(&l, &r, &opts, &CancelToken::new()).unwrap();
+    assert_eq!(summary.total, 6);
+    assert_eq!(summary.left_only, 1);
+    assert_eq!(status_of(&entries, "src/APP.CS"), EntryStatus::Same);
+    assert_eq!(status_of(&entries, "src/extra.cs"), EntryStatus::LeftOnly);
+    assert_eq!(status_of(&entries, "src/test1.xaml"), EntryStatus::Same);
+    assert_eq!(status_of(&entries, "src/testİ.xaml"), EntryStatus::Same);
+    assert_eq!(status_of(&entries, "CMakeLists.txt"), EntryStatus::Same);
+    assert!(!entries
+        .iter()
+        .any(|e| e.path.contains("test12") || e.path.contains(".bak") || e.path.contains(".git")));
+    opts.case_insensitive = false;
+    let (entries, _) = compare_folders_collect(&l, &r, &opts, &CancelToken::new()).unwrap();
+    assert!(!entries.iter().any(|e| e.path.ends_with("APP.CS")));
+    opts.file_patterns = Some(" ; ; ".into());
+    let (_, all) = compare_folders_collect(&l, &r, &opts, &CancelToken::new()).unwrap();
+    assert_eq!(all.total, 8);
+}
+
+#[test]
 fn streams_batches_progress_and_done_last() {
     let (_t, l, r) = setup();
     for i in 0..50 {

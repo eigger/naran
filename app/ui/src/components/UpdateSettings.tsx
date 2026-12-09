@@ -1,0 +1,82 @@
+import { useEffect, useState } from "react";
+import { create } from "zustand";
+import { getVersion } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
+import { inTauri } from "../ipc/api";
+import { flushSettingsWrites, useStore } from "../store";
+import styles from "./Dialogs.module.css";
+import { hasPendingEdits } from "./updateSafety";
+
+type Status = "idle" | "checking" | "available" | "current" | "error" | "installing" | "dirty" | "other";
+const useUpdate = create<{ status: Status; available: string | null; error: string }>(() => ({
+  status: "idle",
+  available: null,
+  error: "",
+}));
+
+export const useUpdateInProgress = () => useUpdate((state) => state.status === "installing");
+
+export async function startUpdateCheck(manual: boolean) {
+  if (!inTauri || ["checking", "installing"].includes(useUpdate.getState().status)) return;
+  useUpdate.setState({ status: "checking", error: "", available: null });
+  try {
+    const available = await invoke<string | null>("check_update");
+    useUpdate.setState({ status: available ? "available" : "current", available });
+  } catch (error) {
+    useUpdate.setState({ status: "error", error: String(error) });
+    if (!manual) console.error("Update check failed", error);
+  }
+}
+
+export async function installUpdate() {
+  const { status, available } = useUpdate.getState();
+  if (!available || status === "installing" || status === "checking") return;
+  if (hasPendingEdits()) {
+    useUpdate.setState({ status: "dirty" });
+    return;
+  }
+  useUpdate.setState({ status: "installing", error: "" });
+  try {
+    if (!(await invoke<boolean>("download_update"))) {
+      useUpdate.setState({ status: "other" });
+      return;
+    }
+    await flushSettingsWrites();
+    if (hasPendingEdits()) {
+      useUpdate.setState({ status: "dirty" });
+      return;
+    }
+    const installed = await invoke<boolean>("install_update");
+    useUpdate.setState(installed ? { status: "current", available: null } : { status: "other" });
+  } catch (error) {
+    useUpdate.setState({ status: "error", error: String(error) });
+  }
+}
+
+export function UpdateSettings() {
+  const t = useStore((s) => s.t);
+  const settings = useStore((s) => s.settings);
+  const updateSettings = useStore((s) => s.updateSettings);
+  const { status, available, error } = useUpdate();
+  const [version, setVersion] = useState("");
+  useEffect(() => { if (inTauri) void getVersion().then(setVersion).catch(console.error); }, []);
+  return <div>
+    <h3>{t("update.title")}</h3>
+    <p>{t("update.installed")}: {version || "—"}</p>
+    <label><input type="checkbox" checked={settings.autoCheckUpdates} onChange={(e) => void updateSettings({ autoCheckUpdates: e.target.checked })} /> {t("update.auto")}</label>
+    <p><button className="btn" disabled={!inTauri || status === "checking" || status === "installing"} onClick={() => void startUpdateCheck(true)}>{t("update.check")}</button></p>
+    {status === "checking" && <p role="status">{t("update.checking")}</p>}
+    {status === "current" && <p role="status">{t("update.current")}</p>}
+    {status === "error" && <p role="alert">{t("update.error")} {error}</p>}
+    {available && <p>{t("update.available", { version: available })} <button className="btn primary" disabled={status === "checking" || status === "installing"} onClick={() => void installUpdate()}>{t("update.install")}</button></p>}
+    {status === "dirty" && <p role="alert">{t("update.dirty")}</p>}
+    {status === "other" && <p role="alert">{t("update.other")}</p>}
+  </div>;
+}
+
+export function UpdateOverlay() {
+  const updating = useUpdateInProgress();
+  const t = useStore((s) => s.t);
+  if (!updating) return null;
+  return <div className={styles.backdrop}><div className={styles.dialog} role="dialog" aria-modal="true" aria-label={t("update.title")}><p role="status">{t("update.installing")}</p></div></div>;
+}

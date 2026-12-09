@@ -108,16 +108,16 @@ winget 등록은 선택 사항입니다. 자체 서명 인증서로는 winget �
 - Dependabot은 Cargo, npm, GitHub Actions 의존성을 매주 확인합니다. Dependabot PR은 `main`의 필수 CI가 통과하면 스쿼시 방식으로 병합되고 PR 브랜치는 삭제됩니다.
 - GitHub Actions 정책은 `.github/workflows/dependabot-auto-merge.yml`에만 `pull_request_target` 이벤트를 허용합니다. 해당 워크플로는 같은 저장소의 Dependabot PR에 자동 병합을 설정합니다.
 
-## 자동 업데이트 계획
+## 앱 내 업데이트
 
-현재 설치 파일 빌드에는 업데이트 배포용 서명과 메타데이터 생성 경로가 있습니다. 앱에서 업데이트를 확인하고 설치하는 기능은 로드맵에 있습니다.
+설정에서 현재 설치 버전을 확인하고 새 정식 버전을 조회할 수 있습니다. 시작할 때 자동으로 확인하는 기능은 설정에서 끌 수 있으며, 설치는 사용자가 선택합니다.
 
-- **Tauri updater 플러그인**을 사용합니다. 업데이트 정보(`latest.json`)는 GitHub Releases에 올립니다.
+- **Tauri updater 플러그인**은 GitHub Releases의 최신 정식 릴리스에 첨부된 `latest.json`을 읽습니다.
 - 업데이트 파일은 Tauri 자체 서명 키(코드 서명과 별개, 무료)로 서명하고 앱이 검증합니다.
+- 저장하지 않은 편집이나 다른 Naran 창이 있으면 설치를 미룹니다.
 - 업데이트는 새 setup.exe를 `/P /UPDATE`(진행 표시만, 질문 없음)로 실행하는 방식이며, 설치 훅이 Sparse Package를 새 버전으로 다시 등록합니다. 인증서가 이미 신뢰되어 있으므로 관리자 권한이 필요 없습니다.
 - 패키지 이름과 게시자(`CN=Naran`)가 같으면 업데이트·재설치 후에도 "앱 확장" 켜짐 설정이 유지됩니다.
 - `latest.json`은 BOM 없는 UTF-8로 만듭니다.
-- 설정에서 "자동 확인 끄기"를 지원합니다 (개인정보 요구사항 N8).
 
 ## 코드 서명
 
@@ -161,17 +161,3 @@ Export-Certificate    -Cert $cert -FilePath naran.cer
 - 앱 버전: SemVer `MAJOR.MINOR.PATCH` (예: `0.3.1`)
 - 패키지 버전: `MAJOR.MINOR.PATCH.0`
 - 한 곳(`Cargo.toml` 워크스페이스 버전)에서 관리하고 빌드 스크립트가 매니페스트와 `tauri.conf.json`에 반영
-
-## Git 연동 계획
-
-```ini
-[diff]
-    tool = naran
-[difftool "naran"]
-    cmd = naran compare \"$LOCAL\" \"$REMOTE\" --wait
-[merge]
-    tool = naran
-[mergetool "naran"]
-    cmd = naran merge \"$BASE\" \"$LOCAL\" \"$REMOTE\" -o \"$MERGED\" --wait
-    trustExitCode = true
-```
