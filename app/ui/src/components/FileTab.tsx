@@ -1,0 +1,403 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../ipc/api";
+import type { CompareResult, FileContent, LineEnding } from "../ipc/types";
+import { CompareController, type CompareSnapshot, type CopyDir, type Mode } from "../editor/compareController";
+import { fileTabHandles, recompareHandles, useStore, type Tab } from "../store";
+import { errorMessage, formatSize } from "../util";
+import { Minimap } from "./Minimap";
+import styles from "./FileTab.module.css";
+
+type Props = { tab: Extract<Tab, { kind: "file" }>; active: boolean };
+type Side = "left" | "right";
+
+const ENCODINGS = ["UTF-8", "UTF-16LE", "UTF-16BE", "EUC-KR", "windows-1252", "Shift_JIS", "GBK", "Big5"];
+const LINE_ENDINGS: Array<[LineEnding, string]> = [["crLf", "CRLF"], ["lf", "LF"], ["cr", "CR"]];
+
+const PHRASES = {
+  ko: { "$ unchanged lines": "변경 없는 $줄 (클릭하여 펼치기)", "$ more lines": "$줄 더 보기" },
+  en: {},
+} as const;
+
+const EMPTY: CompareSnapshot = {
+  dirtyLeft: false, dirtyRight: false, chunkCount: 0, current: -1, line: 1, col: 1, layoutVersion: 0,
+};
+
+export function FileTab({ tab, active }: Props) {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.lang());
+  const dark = useStore((s) => s.isDark());
+  const fontSize = useStore((s) => s.settings.fontSize);
+  const collapseMin = useStore((s) => s.settings.collapseMinLines);
+  const { setDirty, setMode: storeSetMode, toast, askConfirm } = useStore.getState();
+
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [ctrl, setCtrl] = useState<CompareController | null>(null);
+  const [phase, setPhase] = useState<"loading" | "ready" | "binary" | "error">("loading");
+  const [error, setError] = useState("");
+  const [snap, setSnap] = useState<CompareSnapshot>(EMPTY);
+  const [meta, setMeta] = useState<{ left: FileContent; right: FileContent } | null>(null);
+  const [binary, setBinary] = useState<CompareResult | null>(null);
+  /** Sides whose line ending was changed (saved even without text edits). */
+  const [leMod, setLeMod] = useState({ left: false, right: false });
+
+  const built = useRef<{ left: string; right: string; hunks: number[] } | null>(null);
+  const encodings = useRef<{ leftEncoding?: string; rightEncoding?: string }>({});
+  const snapRef = useRef(snap);
+  snapRef.current = snap;
+  const metaRef = useRef(meta);
+  metaRef.current = meta;
+  const leModRef = useRef(leMod);
+  leModRef.current = leMod;
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  /** True while a rebuild (re-diff) is running; editors are read-only meanwhile. */
+  const busy = useRef(false);
+  /** Increments per load so a stale response (older request) is ignored. */
+  const loadGen = useRef(0);
+  const modeRef = useRef<Mode>(tab.mode);
+  modeRef.current = tab.mode;
+  const settingsRef = useRef({ fontSize, collapseMin, dark, lang });
+  settingsRef.current = { fontSize, collapseMin, dark, lang };
+
+  // --- Controller lifetime ------------------------------------------------------------------
+  useEffect(() => {
+    const host = hostRef.current!;
+    const s = settingsRef.current;
+    const c = new CompareController(host, {
+      fontSize: s.fontSize,
+      collapseMinLines: s.collapseMin,
+      dark: s.dark,
+      phrases: PHRASES[s.lang],
+      onChange: setSnap,
+    });
+    setCtrl(c);
+    return () => {
+      loadGen.current++; // drop any in-flight load for the destroyed controller
+      c.destroy();
+      setCtrl(null);
+    };
+  }, []);
+
+  // --- Loading ------------------------------------------------------------------------------
+  const load = useCallback(async () => {
+    if (!ctrl) return;
+    const gen = ++loadGen.current;
+    setPhase("loading");
+    ctrl.setLocked(true); // nothing typed while the new content is on its way would survive
+    try {
+      const res = await api.openCompare(tab.left, tab.right, encodings.current);
+      if (gen !== loadGen.current) return; // superseded by a newer load, or the tab was closed
+      setLeMod({ left: false, right: false });
+      if (res.left.isBinary || res.right.isBinary) {
+        setBinary(res);
+        setMeta({ left: res.left, right: res.right });
+        setPhase("binary");
+        return;
+      }
+      setBinary(null);
+      setMeta({ left: res.left, right: res.right });
+      built.current = { left: res.left.text, right: res.right.text, hunks: res.hunks };
+      ctrl.build(modeRef.current, res.left.text, res.right.text, res.hunks, true);
+      setPhase("ready");
+      if (res.hunks.length > 0) ctrl.goTo(0);
+    } catch (e) {
+      if (gen !== loadGen.current) return;
+      ctrl.setLocked(false);
+      setError(errorMessage(e));
+      setPhase("error");
+    }
+  }, [ctrl, tab.left, tab.right]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // --- Settings and visibility -------------------------------------------------------------
+  useEffect(() => {
+    ctrl?.setAppearance(fontSize, dark, PHRASES[lang]);
+  }, [ctrl, fontSize, dark, lang]);
+  useEffect(() => {
+    ctrl?.setCollapse(collapseMin);
+  }, [ctrl, collapseMin]);
+  useEffect(() => {
+    if (active && phase === "ready") ctrl?.remeasure();
+  }, [active, ctrl, phase]);
+
+  const dirtyLeft = snap.dirtyLeft || leMod.left;
+  const dirtyRight = snap.dirtyRight || leMod.right;
+  useEffect(() => {
+    setDirty(tab.id, dirtyLeft || dirtyRight);
+  }, [tab.id, dirtyLeft, dirtyRight, setDirty]);
+
+  // --- Actions ------------------------------------------------------------------------------
+  const save = useCallback(async (): Promise<boolean> => {
+    const c = ctrl;
+    const m = metaRef.current;
+    if (!c || !m) return true;
+    // Snapshot first: everything below works on these immutable documents, so text typed while
+    // the save is in flight stays dirty instead of being marked as saved.
+    const docs = c.getDocs();
+    const modified = { ...leModRef.current };
+    const sides: Side[] = [];
+    if (snapRef.current.dirtyLeft || modified.left) sides.push("left");
+    if (snapRef.current.dirtyRight || modified.right) sides.push("right");
+    for (const side of sides) {
+      const f = m[side];
+      if (f.hasDecodeErrors && !(await askConfirm(useStore.getState().t("save.lossy")))) return false;
+      try {
+        // A mixed-endings file keeps its original per-line endings unless the user picked one.
+        const runs = f.mixedLineEndings && !modified[side] ? f.lineEndingRuns : undefined;
+        await api.saveFile(tab[side], docs[side].toString(), f.encoding, f.bom, f.lineEnding, runs);
+      } catch (e) {
+        // The file is untouched (atomic write) and the tab stays dirty.
+        toast(`${useStore.getState().t("save.failedKept")}: ${errorMessage(e)}`, "error");
+        return false;
+      }
+      c.markSaved(side, docs[side]);
+      const cur = metaRef.current?.[side];
+      if (modified[side] && cur && cur.lineEnding === f.lineEnding) {
+        // Saved with a single explicit ending: the file is no longer mixed.
+        setLeMod((x) => ({ ...x, [side]: false }));
+        setMeta((mm) => mm && { ...mm, [side]: { ...mm[side], mixedLineEndings: false, lineEndingRuns: undefined } });
+      }
+    }
+    if (sides.length) toast(useStore.getState().t("save.done"));
+    return true;
+  }, [ctrl, tab, askConfirm, toast]);
+
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    fileTabHandles.set(tab.id, { save: () => saveRef.current() });
+    return () => {
+      fileTabHandles.delete(tab.id);
+    };
+  }, [tab.id]);
+
+  /**
+   * Re-diffs the current (edited) texts through Rust and rebuilds the views. The editors are
+   * read-only while waiting, and if the documents still changed, the diff is redone, so no
+   * keystroke is lost.
+   */
+  const rebuild = useCallback(
+    async (mode: Mode): Promise<boolean> => {
+      if (!ctrl || busy.current) return false;
+      busy.current = true;
+      ctrl.setLocked(true);
+      try {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const docs = ctrl.getDocs();
+          const texts = { left: docs.left.toString(), right: docs.right.toString() };
+          const b = built.current;
+          const hunks =
+            b && b.left === texts.left && b.right === texts.right ? b.hunks : await api.diffText(texts.left, texts.right);
+          const now = ctrl.getDocs();
+          if (!now.left.eq(docs.left) || !now.right.eq(docs.right)) continue; // changed meanwhile
+          built.current = { ...texts, hunks };
+          ctrl.build(mode, texts.left, texts.right, hunks, false);
+          ctrl.goTo(0);
+          return true;
+        }
+        toast(useStore.getState().t("file.rebuildBusy"), "error");
+        return false;
+      } catch (e) {
+        toast(errorMessage(e), "error");
+        return false;
+      } finally {
+        busy.current = false;
+        ctrl.setLocked(false);
+      }
+    },
+    [ctrl, toast],
+  );
+
+  const setMode = async (mode: Mode) => {
+    if (mode === ctrl?.currentMode || phase !== "ready" || busy.current) return;
+    // Rebuilding the views drops the undo history; ask rather than lose it silently.
+    if (ctrl?.hasHistory() && !(await askConfirm(t("mode.historyLost")))) return;
+    storeSetMode(tab.id, mode);
+    modeRef.current = mode;
+    await rebuild(mode);
+  };
+
+  const recompare = useCallback(async () => {
+    const ph = phaseRef.current;
+    if (ph === "loading" || busy.current) return;
+    if (ph === "binary" || ph === "error") return void load();
+    const le = leModRef.current;
+    const dirty = snapRef.current.dirtyLeft || snapRef.current.dirtyRight || le.left || le.right;
+    // Unsaved work (text or line ending only) is kept: re-diff instead of reloading from disk.
+    if (dirty) await rebuild(modeRef.current);
+    else await load();
+  }, [load, rebuild]);
+
+  const recompareRef = useRef(recompare);
+  recompareRef.current = recompare;
+  useEffect(() => {
+    recompareHandles.set(tab.id, () => void recompareRef.current());
+    return () => {
+      recompareHandles.delete(tab.id);
+    };
+  }, [tab.id]);
+
+  const changeEncoding = async (side: Side, enc: string) => {
+    if ((dirtyLeft || dirtyRight) && !(await askConfirm(t("reload.confirm")))) return;
+    encodings.current = { ...encodings.current, [side === "left" ? "leftEncoding" : "rightEncoding"]: enc };
+    await load();
+  };
+
+  const changeLineEnding = (side: Side, le: LineEnding) => {
+    const m = metaRef.current;
+    if (!m || m[side].lineEnding === le) return;
+    setMeta({ ...m, [side]: { ...m[side], lineEnding: le } });
+    setLeMod((x) => ({ ...x, [side]: true }));
+  };
+
+  const copy = (dir: CopyDir) => ctrl?.copyCurrent(dir);
+
+  // --- Shortcuts (active tab only) ----------------------------------------------------------
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (phase !== "ready" || !ctrl) return;
+      const k = e.key;
+      let handled = true;
+      if (k === "F8" || (e.altKey && !e.ctrlKey && k === "ArrowDown")) ctrl.next();
+      else if (k === "F7" || (e.altKey && !e.ctrlKey && k === "ArrowUp")) ctrl.prev();
+      else if (e.altKey && e.ctrlKey && k === "ArrowRight") ctrl.copyAll("ltr");
+      else if (e.altKey && e.ctrlKey && k === "ArrowLeft") ctrl.copyAll("rtl");
+      else if (e.altKey && !e.ctrlKey && k === "ArrowRight") ctrl.copyCurrent("ltr");
+      else if (e.altKey && !e.ctrlKey && k === "ArrowLeft") ctrl.copyCurrent("rtl");
+      else if (e.ctrlKey && e.shiftKey && k.toLowerCase() === "u") void setMode(modeRef.current === "split" ? "unified" : "split");
+      else if (e.ctrlKey && !e.shiftKey && k.toLowerCase() === "s") void saveRef.current();
+      else handled = false;
+      if (handled) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, phase, ctrl]);
+
+  const markerVersion = snap.layoutVersion;
+  const ready = phase === "ready";
+  const dirtyAny = dirtyLeft || dirtyRight;
+  const diffText = useMemo(
+    () =>
+      snap.chunkCount === 0
+        ? t("toolbar.noDiff")
+        : t("toolbar.diffCount", { cur: snap.current < 0 ? "-" : snap.current + 1, total: snap.chunkCount }),
+    [snap.chunkCount, snap.current, t],
+  );
+
+  const sideHeader = (side: Side) => {
+    const f = meta?.[side];
+    return (
+      <div className={styles.fileHeader} key={side}>
+        <span className={styles.path} title={tab[side]}>{tab[side]}</span>
+        {f && !f.isBinary && (
+          <>
+            <select
+              className={`select ${styles.mini}`}
+              value={f.encoding}
+              title={t("file.encoding")}
+              onChange={(e) => void changeEncoding(side, e.target.value)}
+            >
+              {(ENCODINGS.includes(f.encoding) ? ENCODINGS : [f.encoding, ...ENCODINGS]).map((e) => (
+                <option key={e} value={e}>{e}{e === f.encoding && f.bom ? " BOM" : ""}</option>
+              ))}
+            </select>
+            <select
+              className={`select ${styles.mini}`}
+              value={f.lineEnding}
+              title={`${t("file.lineEnding")}${f.mixedLineEndings ? ` (${t("file.mixed")})` : ""}`}
+              onChange={(e) => changeLineEnding(side, e.target.value as LineEnding)}
+            >
+              {LINE_ENDINGS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+            </select>
+            {(side === "left" ? dirtyLeft : dirtyRight) && <span className={styles.dot} title={t("status.dirty")}>●</span>}
+          </>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className={styles.root}>
+      <div className={styles.toolbar}>
+        <div className={styles.segment}>
+          <button className={`btn ${tab.mode === "split" ? "active" : ""}`} disabled={!ready} onClick={() => void setMode("split")}>{t("toolbar.split")}</button>
+          <button className={`btn ${tab.mode === "unified" ? "active" : ""}`} disabled={!ready} onClick={() => void setMode("unified")}>{t("toolbar.unified")}</button>
+        </div>
+        <span className="sep" />
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.prev()} title={t("toolbar.prev")}>↑</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.next()} title={t("toolbar.next")}>↓</button>
+        <span className={styles.diffCount}>{ready ? diffText : ""}</span>
+        <span className="sep" />
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => copy("ltr")} title={t("toolbar.copyRight")}>→</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => copy("rtl")} title={t("toolbar.copyLeft")}>←</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.copyAll("ltr")} title={t("toolbar.allRight")}>⇉</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.copyAll("rtl")} title={t("toolbar.allLeft")}>⇇</button>
+        <span className="sep" />
+        <button className="btn icon" disabled={!ready} onClick={() => ctrl?.undo()} title={t("toolbar.undo")}>↶</button>
+        <button className="btn icon" disabled={!ready} onClick={() => ctrl?.redo()} title={t("toolbar.redo")}>↷</button>
+        <button className="btn" disabled={!ready || !dirtyAny} onClick={() => void save()} title={t("toolbar.save")}>{t("toolbar.save").replace(/ \(.*\)$/, "")}</button>
+        <button className="btn icon" disabled={phase === "loading"} onClick={() => void recompare()} title={t("toolbar.recompare")}>⟳</button>
+      </div>
+
+      <div className={styles.headers}>
+        {sideHeader("left")}
+        {sideHeader("right")}
+      </div>
+
+      {meta && (meta.left.hasDecodeErrors || meta.right.hasDecodeErrors) && (
+        <div className={styles.warn}>{t("file.decodeErrors")}</div>
+      )}
+
+      <div className={styles.body}>
+        <div ref={hostRef} className={styles.editor} style={{ visibility: ready ? "visible" : "hidden" }} />
+        {ready && <Minimap ctrl={ctrl} version={markerVersion} />}
+        {phase === "loading" && <div className={styles.overlay}>{t("file.loading")}</div>}
+        {phase === "error" && (
+          <div className={styles.overlay}>
+            <strong>{t("file.loadFailed")}</strong>
+            <span className="muted">{error}</span>
+            <button className="btn" onClick={() => void load()}>{t("file.retry")}</button>
+          </div>
+        )}
+        {phase === "binary" && binary && (
+          <div className={styles.overlay}>
+            <strong>{t("file.binaryTitle")}</strong>
+            <span>
+              {binary.identical === true
+                ? t("file.binaryIdentical")
+                : binary.identical === false
+                  ? t("file.binaryDifferent")
+                  : t("file.binaryUnknown")}
+            </span>
+            <span className="muted">{formatSize(binary.left.size)} / {formatSize(binary.right.size)}</span>
+          </div>
+        )}
+      </div>
+
+      <div className={styles.status}>
+        <span>{t("status.cursor", { line: snap.line, col: snap.col })}</span>
+        <span>{ready ? (snap.chunkCount === 0 ? t("file.identical") : t("status.diffs", { n: snap.chunkCount })) : ""}</span>
+        {tab.mode === "unified" && ready && <span className="muted">{t("file.unifiedNote")}</span>}
+        <span className={styles.grow} />
+        {meta && !meta.left.isBinary && (
+          <span>
+            {meta.left.encoding}{meta.left.bom ? " BOM" : ""} · {lineLabel(meta.left)} ↔ {meta.right.encoding}{meta.right.bom ? " BOM" : ""} · {lineLabel(meta.right)}
+          </span>
+        )}
+        {dirtyAny && <span className={styles.dot}>● {t("status.dirty")}</span>}
+      </div>
+    </div>
+  );
+}
+
+function lineLabel(f: FileContent): string {
+  return LINE_ENDINGS.find(([v]) => v === f.lineEnding)![1] + (f.mixedLineEndings ? "*" : "");
+}

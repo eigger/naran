@@ -1,0 +1,61 @@
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  color: var(--fg-default);
+  background: var(--bg-subtle);
+  overflow: hidden;
+  user-select: none;
+}
+input, textarea, .cm-editor { user-select: text; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 10px;
+  background: var(--bg-subtle); border: 1px solid var(--border); border-radius: var(--radius);
+  cursor: pointer; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { background: var(--bg-hover); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn.primary { background: var(--success); border-color: var(--success); color: #fff; }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--success); }
+.btn.active { background: var(--accent-subtle); border-color: var(--accent); color: var(--accent); }
+.btn.icon { width: 28px; padding: 0; justify-content: center; }
+.input, .select {
+  height: 28px; padding: 0 8px; background: var(--bg-canvas);
+  border: 1px solid var(--border); border-radius: var(--radius);
+}
+.input:focus, .select:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 2px var(--accent-subtle); }
+.sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
+.muted { color: var(--fg-muted); }
+
+/* ---- CodeMirror merge view: map diff colours to design tokens ---- */
+.cm-editor { height: 100%; }
+.cm-mergeView { height: 100%; overflow-y: auto; }
+.cm-merge-a .cm-changedLine, .cm-deletedChunk { background-color: var(--diff-del-line) !important; }
+.cm-merge-b .cm-changedLine, .cm-inlineChangedLine, .cm-insertedLine { background-color: var(--diff-add-line) !important; }
+.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText { background: var(--diff-del-word) !important; }
+.cm-merge-b .cm-changedText { background: var(--diff-add-word) !important; }
+.cm-merge-b .cm-deletedText { background: var(--diff-del-word) !important; }
+.cm-merge-a .cm-changedLineGutter, .cm-deletedLineGutter { background: var(--danger) !important; }
+.cm-merge-b .cm-changedLineGutter { background: var(--success) !important; }
+.cm-collapsedLines {
+  background: var(--fold-bg) !important; color: var(--fold-fg) !important;
+  font-family: var(--font-ui); font-size: 12px; padding: 3px 8px 3px 10px !important;
+}
+.cm-merge-revert { width: 46px !important; background: var(--bg-subtle); border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.nr-chunk-ctl { position: absolute; left: 0; right: 0; display: flex; justify-content: center; gap: 2px; opacity: 0.35; transition: opacity 0.1s; }
+.cm-merge-revert:hover .nr-chunk-ctl, .nr-chunk-ctl:hover { opacity: 1; }
+.cm-merge-revert .nr-chunk-ctl button {
+  position: static !important; width: 20px !important; height: 20px; padding: 0;
+  border: 1px solid var(--border) !important; border-radius: 4px;
+  background: var(--bg-canvas) !important; color: var(--fg-default); line-height: 1; cursor: pointer;
+}
+.cm-merge-revert .nr-chunk-ctl button:hover { background: var(--accent) !important; color: var(--accent-fg); border-color: var(--accent) !important; }
+.cm-deletedChunk button[name=accept] { background: var(--success) !important; }
+.cm-deletedChunk button[name=reject] { background: var(--danger) !important; }
+.cm-panels { background: var(--bg-subtle); color: var(--fg-default); border-color: var(--border); }
+.cm-panels input, .cm-panels button { font-family: var(--font-ui); }

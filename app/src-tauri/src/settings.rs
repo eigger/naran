@@ -1,0 +1,260 @@
+//! User settings stored in `%APPDATA%\Naran\settings.json` (never in the install folder).
+//!
+//! Loading is lenient per field: one invalid value falls back to its default and the remaining
+//! fields are kept. A file that is not valid JSON (or has invalid fields) is copied to
+//! `settings.json.bak` before the next save overwrites it.
+
+use std::path::{Path, PathBuf};
+
+use naran_core::Error;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const FONT_SIZE_RANGE: (u32, u32) = (9, 28);
+pub const COLLAPSE_RANGE: (u32, u32) = (3, 1000);
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    /// `system` | `light` | `dark`
+    pub theme: String,
+    /// `system` | `ko` | `en`
+    pub language: String,
+    /// Editor font size in px.
+    pub font_size: u32,
+    /// Unchanged regions with at least this many lines are collapsed.
+    pub collapse_min_lines: u32,
+    /// Folder compare: entry names to skip.
+    pub exclude_names: Vec<String>,
+    /// Folder compare: `true` verifies file contents, `false` trusts size + modification time.
+    pub compare_contents: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: "system".into(),
+            language: "system".into(),
+            font_size: 13,
+            collapse_min_lines: 8,
+            exclude_names: vec![".git".into(), "node_modules".into()],
+            compare_contents: true,
+        }
+    }
+}
+
+impl Settings {
+    /// Builds settings from arbitrary JSON, replacing invalid or out-of-range fields with
+    /// defaults. The flag is true when anything had to be replaced.
+    fn from_value(v: &Value) -> (Self, bool) {
+        let mut out = Settings::default();
+        let Some(obj) = v.as_object() else {
+            return (out, true);
+        };
+        let mut lossy = false;
+        let mut take = |key: &str, apply: &mut dyn FnMut(&Value) -> bool| {
+            if let Some(val) = obj.get(key) {
+                if !apply(val) {
+                    lossy = true;
+                }
+            }
+        };
+        take("theme", &mut |v| match v.as_str() {
+            Some(s @ ("system" | "light" | "dark")) => {
+                out.theme = s.into();
+                true
+            }
+            _ => false,
+        });
+        take("language", &mut |v| match v.as_str() {
+            Some(s @ ("system" | "ko" | "en")) => {
+                out.language = s.into();
+                true
+            }
+            _ => false,
+        });
+        take("fontSize", &mut |v| match v.as_u64() {
+            Some(n) if (FONT_SIZE_RANGE.0 as u64..=FONT_SIZE_RANGE.1 as u64).contains(&n) => {
+                out.font_size = n as u32;
+                true
+            }
+            _ => false,
+        });
+        take("collapseMinLines", &mut |v| match v.as_u64() {
+            Some(n) if (COLLAPSE_RANGE.0 as u64..=COLLAPSE_RANGE.1 as u64).contains(&n) => {
+                out.collapse_min_lines = n as u32;
+                true
+            }
+            _ => false,
+        });
+        take(
+            "excludeNames",
+            &mut |v| match serde_json::from_value::<Vec<String>>(v.clone()) {
+                Ok(list) => {
+                    out.exclude_names = list
+                        .into_iter()
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    true
+                }
+                Err(_) => false,
+            },
+        );
+        take("compareContents", &mut |v| match v.as_bool() {
+            Some(b) => {
+                out.compare_contents = b;
+                true
+            }
+            None => false,
+        });
+        (out, lossy)
+    }
+
+    /// Clamps values coming from the UI so a bad call cannot write an unusable file.
+    pub fn sanitized(mut self) -> Self {
+        let d = Settings::default();
+        if !matches!(self.theme.as_str(), "system" | "light" | "dark") {
+            self.theme = d.theme;
+        }
+        if !matches!(self.language.as_str(), "system" | "ko" | "en") {
+            self.language = d.language;
+        }
+        self.font_size = self.font_size.clamp(FONT_SIZE_RANGE.0, FONT_SIZE_RANGE.1);
+        self.collapse_min_lines = self
+            .collapse_min_lines
+            .clamp(COLLAPSE_RANGE.0, COLLAPSE_RANGE.1);
+        self.exclude_names.retain(|s| !s.trim().is_empty());
+        self
+    }
+}
+
+/// `%APPDATA%\Naran`, falling back to the temp folder if APPDATA is missing.
+pub fn data_dir() -> PathBuf {
+    std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Naran")
+}
+
+fn settings_path() -> PathBuf {
+    data_dir().join("settings.json")
+}
+
+pub fn load() -> Settings {
+    load_from(&settings_path())
+}
+
+pub fn save(settings: &Settings) -> Result<(), Error> {
+    save_to(&settings_path(), settings)
+}
+
+fn backup_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".bak");
+    path.with_file_name(name)
+}
+
+fn load_from(path: &Path) -> Settings {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Settings::default(); // missing or unreadable: defaults, nothing to preserve
+    };
+    let parsed = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}'));
+    let (settings, lossy) = match &parsed {
+        Ok(v) => Settings::from_value(v),
+        Err(_) => (Settings::default(), true),
+    };
+    if lossy {
+        // The next save overwrites the file; keep what the user had for manual recovery.
+        let _ = std::fs::copy(path, backup_path(path));
+    }
+    settings
+}
+
+fn save_to(path: &Path, settings: &Settings) -> Result<(), Error> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| Error::Io {
+            path: dir.to_path_buf(),
+            source: e,
+        })?;
+    }
+    let json = serde_json::to_vec_pretty(settings).expect("settings serialize");
+    naran_core::io::write_atomic(path, &json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_json_fills_defaults() {
+        let (s, lossy) = Settings::from_value(&serde_json::json!({"theme": "dark"}));
+        assert_eq!(s.theme, "dark");
+        assert_eq!(s.collapse_min_lines, 8);
+        assert!(!lossy);
+    }
+
+    #[test]
+    fn one_bad_field_keeps_the_others() {
+        let (s, lossy) = Settings::from_value(&serde_json::json!({
+            "theme": "dark", "fontSize": "huge", "collapseMinLines": 20, "language": "xx"
+        }));
+        assert!(lossy);
+        assert_eq!(s.theme, "dark");
+        assert_eq!(s.collapse_min_lines, 20);
+        assert_eq!(s.font_size, 13);
+        assert_eq!(s.language, "system");
+    }
+
+    #[test]
+    fn out_of_range_values_are_replaced() {
+        let (s, lossy) =
+            Settings::from_value(&serde_json::json!({"fontSize": 4000, "collapseMinLines": 0}));
+        assert!(lossy);
+        assert_eq!(s.font_size, 13);
+        assert_eq!(s.collapse_min_lines, 8);
+    }
+
+    #[test]
+    fn corrupt_file_is_backed_up_and_defaults_are_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        std::fs::write(&p, "{ not json").unwrap();
+        assert_eq!(load_from(&p), Settings::default());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("settings.json.bak")).unwrap(),
+            "{ not json"
+        );
+    }
+
+    #[test]
+    fn round_trip_and_bom() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("sub").join("settings.json");
+        let s = Settings {
+            theme: "light".into(),
+            compare_contents: false,
+            ..Settings::default()
+        };
+        save_to(&p, &s).unwrap();
+        assert_eq!(load_from(&p), s);
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes.extend(std::fs::read(&p).unwrap());
+        std::fs::write(&p, bytes).unwrap();
+        assert_eq!(load_from(&p), s);
+        assert!(!dir.path().join("sub").join("settings.json.bak").exists());
+    }
+
+    #[test]
+    fn sanitized_clamps_ui_values() {
+        let s = Settings {
+            font_size: 500,
+            collapse_min_lines: 1,
+            theme: "pink".into(),
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!((s.font_size, s.collapse_min_lines), (28, 3));
+        assert_eq!(s.theme, "system");
+    }
+}

@@ -1,0 +1,514 @@
+// Wraps CodeMirror's MergeView (split) and unifiedMergeView (unified) behind one imperative API
+// used by the file compare tab.
+//
+// Rules from Spike 2: line hunks always come from Rust and are injected through
+// `diffConfig.override`; the default diff (scanLimit 500) is never used.
+
+import {
+  ChangeSet,
+  Compartment,
+  EditorState,
+  Text,
+  type ChangeSpec,
+  type Extension,
+  type StateEffect,
+} from "@codemirror/state";
+import {
+  EditorView,
+  drawSelection,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  keymap,
+  lineNumbers,
+} from "@codemirror/view";
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  invertedEffects,
+  redo,
+  redoDepth,
+  undo,
+  undoDepth,
+} from "@codemirror/commands";
+import { search, searchKeymap } from "@codemirror/search";
+import {
+  Change,
+  Chunk,
+  MergeView,
+  acceptChunk,
+  getChunks,
+  getOriginalDoc,
+  rejectChunk,
+  unifiedMergeView,
+  updateOriginalDoc,
+} from "@codemirror/merge";
+import { makeOverride } from "./hunks";
+
+export type Mode = "split" | "unified";
+export type CopyDir = "ltr" | "rtl";
+export type ChunkKind = "added" | "removed" | "modified";
+
+export interface CompareSnapshot {
+  dirtyLeft: boolean;
+  dirtyRight: boolean;
+  chunkCount: number;
+  /** 0-based index of the current difference, -1 if none selected. */
+  current: number;
+  line: number;
+  col: number;
+  /** Increments when geometry or chunks changed (minimap refresh). */
+  layoutVersion: number;
+}
+
+export interface Marker {
+  top: number; // 0..1
+  height: number; // 0..1
+  kind: ChunkKind;
+}
+
+export interface ControllerOptions {
+  fontSize: number;
+  collapseMinLines: number;
+  dark: boolean;
+  phrases: Record<string, string>;
+  onChange(s: CompareSnapshot): void;
+}
+
+const chunkKind = (c: Chunk): ChunkKind => (c.fromA === c.toA ? "added" : c.fromB === c.toB ? "removed" : "modified");
+
+function lockExtension(locked: boolean): Extension {
+  return [EditorState.readOnly.of(locked), EditorView.editable.of(!locked)];
+}
+
+function editorTheme(fontSize: number, dark: boolean): Extension {
+  return EditorView.theme(
+    {
+      "&": { fontSize: `${fontSize}px`, backgroundColor: "var(--bg-canvas)", color: "var(--fg-default)" },
+      ".cm-content": { fontFamily: "var(--font-mono)", caretColor: "var(--fg-default)" },
+      ".cm-gutters": {
+        backgroundColor: "var(--bg-canvas)",
+        color: "var(--fg-muted)",
+        border: "none",
+      },
+      ".cm-activeLine": { backgroundColor: "var(--bg-active-line)" },
+      ".cm-activeLineGutter": { backgroundColor: "var(--bg-active-line)" },
+      "&.cm-focused": { outline: "none" },
+    },
+    { dark },
+  );
+}
+
+export class CompareController {
+  private mv: MergeView | null = null;
+  private uv: EditorView | null = null;
+  private lastFocused: EditorView | null = null;
+  private mode: Mode = "split";
+  private savedLeft = Text.empty;
+  private savedRight = Text.empty;
+  private building = false;
+  private current = -1;
+  private layoutVersion = 0;
+  private theme = new Compartment();
+  private phrases = new Compartment();
+  private lock = new Compartment();
+  /** Wraps `unifiedMergeView` so its collapse settings can be reconfigured in place. */
+  private unified = new Compartment();
+  private override: ((a: string, b: string) => readonly Change[]) | null = null;
+  private dead = false;
+  private locked = false;
+  private dirtyLeft = false;
+  private dirtyRight = false;
+  private opts: ControllerOptions;
+
+  constructor(private parent: HTMLElement, opts: ControllerOptions) {
+    this.opts = opts;
+  }
+
+  // --- Construction -----------------------------------------------------------------------
+
+  /**
+   * Builds (or rebuilds) the views. Text uses "\n" only, so Rust hunks are CodeMirror line
+   * indices as they are. `markSaved` resets the dirty baseline to the new documents.
+   */
+  build(mode: Mode, left: string, right: string, hunks: ArrayLike<number>, markSaved: boolean) {
+    if (this.dead) return;
+    this.teardown();
+    this.mode = mode;
+    this.locked = false;
+    this.building = true;
+    const override = makeOverride(left, right, hunks);
+    this.override = override;
+    const diffConfig = { override };
+    const collapse = { margin: 3, minSize: this.opts.collapseMinLines };
+
+    if (mode === "split") {
+      const ext = this.baseExtensions();
+      this.mv = new MergeView({
+        a: { doc: left, extensions: ext },
+        b: { doc: right, extensions: ext },
+        parent: this.parent,
+        orientation: "a-b",
+        highlightChanges: true,
+        gutter: true,
+        diffConfig,
+        collapseUnchanged: collapse,
+        revertControls: "a-to-b",
+        renderRevertControl: () => this.renderChunkControls(),
+      });
+      this.lastFocused = this.mv.b;
+    } else {
+      this.uv = new EditorView({
+        parent: this.parent,
+        state: EditorState.create({
+          doc: right,
+          extensions: [
+            ...this.baseExtensions(),
+            // Accepting a chunk into the original (left) document is an effect, not a text
+            // change of the view: record its inverse so Undo/Redo cover it.
+            invertedEffects.of((tr) => {
+              const out: StateEffect<unknown>[] = [];
+              for (const e of tr.effects) {
+                if (!e.is(updateOriginalDoc)) continue;
+                const start = getOriginalDoc(tr.startState);
+                out.push(updateOriginalDoc.of({ doc: start, changes: e.value.changes.invert(start) }));
+              }
+              return out;
+            }),
+            this.unified.of(this.unifiedExtension(Text.of(left.split("\n")), collapse)),
+          ],
+        }),
+      });
+      this.lastFocused = this.uv;
+    }
+    this.building = false;
+    this.current = -1;
+    // The baseline shares structure with the live documents (cheap eq()), not a re-split copy.
+    if (markSaved) {
+      this.savedLeft = this.leftDoc();
+      this.savedRight = this.rightDoc();
+    }
+    this.refreshDirty();
+    this.emit(true);
+  }
+
+  private unifiedExtension(original: Text, collapse: { margin: number; minSize: number }): Extension {
+    return unifiedMergeView({
+      original,
+      gutter: true,
+      highlightChanges: true,
+      mergeControls: true,
+      diffConfig: { override: this.override! },
+      collapseUnchanged: collapse,
+    });
+  }
+
+  private baseExtensions(): Extension[] {
+    return [
+      lineNumbers(),
+      highlightActiveLineGutter(),
+      highlightActiveLine(),
+      drawSelection(),
+      history(),
+      search({ top: true }),
+      keymap.of([...searchKeymap, ...historyKeymap, ...defaultKeymap]),
+      EditorState.tabSize.of(4),
+      this.lock.of(lockExtension(this.locked)),
+      this.theme.of(editorTheme(this.opts.fontSize, this.opts.dark)),
+      this.phrases.of(EditorState.phrases.of(this.opts.phrases)),
+      EditorView.updateListener.of((u) => {
+        if (this.building) return;
+        if (u.focusChanged && u.view.hasFocus) this.lastFocused = u.view;
+        if (u.docChanged || u.transactions.some((tr) => tr.effects.length > 0)) this.refreshDirty();
+        this.emit(u.docChanged || u.geometryChanged);
+      }),
+    ];
+  }
+
+  private renderChunkControls(): HTMLElement {
+    const wrap = document.createElement("div");
+    wrap.className = "nr-chunk-ctl";
+    const mk = (label: string, dir: CopyDir) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.tabIndex = -1;
+      b.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation(); // keep MergeView's built-in one-way revert from firing
+        this.copyChunk(Number(wrap.dataset.chunk), dir);
+      });
+      return b;
+    };
+    wrap.append(mk("→", "ltr"), mk("←", "rtl"));
+    return wrap;
+  }
+
+  private teardown() {
+    this.mv?.destroy();
+    this.uv?.destroy();
+    this.mv = null;
+    this.uv = null;
+    this.parent.replaceChildren();
+  }
+
+  destroy() {
+    this.dead = true;
+    this.teardown();
+  }
+
+  /** Blocks typing while an async re-diff/reload is in flight so no keystroke is lost. */
+  setLocked(locked: boolean) {
+    this.locked = locked;
+    for (const v of this.views()) v.dispatch({ effects: this.lock.reconfigure(lockExtension(locked)) });
+  }
+
+  /** True if any view has undo or redo history. */
+  hasHistory(): boolean {
+    return this.views().some((v) => undoDepth(v.state) > 0 || redoDepth(v.state) > 0);
+  }
+
+  // --- Accessors --------------------------------------------------------------------------
+
+  get currentMode(): Mode {
+    return this.mode;
+  }
+
+  get scroller(): HTMLElement | null {
+    return this.mv ? this.mv.dom : this.uv ? this.uv.scrollDOM : null;
+  }
+
+  private views(): EditorView[] {
+    return this.mv ? [this.mv.a, this.mv.b] : this.uv ? [this.uv] : [];
+  }
+
+  private rightView(): EditorView | null {
+    return this.mv ? this.mv.b : this.uv;
+  }
+
+  private leftDoc(): Text {
+    return this.mv ? this.mv.a.state.doc : this.uv ? getOriginalDoc(this.uv.state) : Text.empty;
+  }
+
+  private rightDoc(): Text {
+    return this.rightView()?.state.doc ?? Text.empty;
+  }
+
+  /** Immutable snapshots of both documents (cheap; safe to hold across awaits). */
+  getDocs(): { left: Text; right: Text } {
+    return { left: this.leftDoc(), right: this.rightDoc() };
+  }
+
+  getTexts(): { left: string; right: string } {
+    const d = this.getDocs();
+    return { left: d.left.toString(), right: d.right.toString() };
+  }
+
+  private chunks(): readonly Chunk[] {
+    if (this.mv) return this.mv.chunks;
+    if (this.uv) return getChunks(this.uv.state)?.chunks ?? [];
+    return [];
+  }
+
+  chunkCount(): number {
+    return this.chunks().length;
+  }
+
+  /**
+   * Marks `snapshot` (the document as it was when saving started) as saved. Edits typed while
+   * the save was in flight therefore stay dirty.
+   */
+  markSaved(side: "left" | "right", snapshot: Text) {
+    if (side === "left") this.savedLeft = snapshot;
+    else this.savedRight = snapshot;
+    this.refreshDirty();
+    this.emit(false);
+  }
+
+  private refreshDirty() {
+    this.dirtyLeft = !this.leftDoc().eq(this.savedLeft);
+    this.dirtyRight = !this.rightDoc().eq(this.savedRight);
+  }
+
+  private emit(layoutChanged: boolean) {
+    if (layoutChanged) this.layoutVersion++;
+    const v = this.lastFocused && this.views().includes(this.lastFocused) ? this.lastFocused : this.rightView();
+    const head = v?.state.selection.main.head ?? 0;
+    const line = v?.state.doc.lineAt(head);
+    const count = this.chunkCount();
+    if (this.current >= count) this.current = count - 1;
+    this.opts.onChange({
+      dirtyLeft: this.dirtyLeft,
+      dirtyRight: this.dirtyRight,
+      chunkCount: count,
+      current: this.current,
+      line: line?.number ?? 1,
+      col: line ? head - line.from + 1 : 1,
+      layoutVersion: this.layoutVersion,
+    });
+  }
+
+  // --- Appearance ---------------------------------------------------------------------------
+
+  setAppearance(fontSize: number, dark: boolean, phrases: Record<string, string>) {
+    this.opts = { ...this.opts, fontSize, dark, phrases };
+    for (const v of this.views()) {
+      v.dispatch({
+        effects: [
+          this.theme.reconfigure(editorTheme(fontSize, dark)),
+          this.phrases.reconfigure(EditorState.phrases.of(phrases)),
+        ],
+      });
+    }
+  }
+
+  setCollapse(minLines: number) {
+    if (minLines === this.opts.collapseMinLines) return;
+    this.opts = { ...this.opts, collapseMinLines: minLines };
+    const collapse = { margin: 3, minSize: minLines };
+    this.mv?.reconfigure({ collapseUnchanged: collapse });
+    if (this.uv && this.override) {
+      // The collapse state field keeps its old value across a reconfigure, so drop the whole
+      // unified extension first and add it back with the current original document. Chunks are
+      // rebuilt with the JS line diff; undo history of the view is untouched.
+      const orig = getOriginalDoc(this.uv.state);
+      this.building = true; // the original-doc field is absent between the two dispatches
+      try {
+        this.uv.dispatch({ effects: this.unified.reconfigure([]) });
+        this.uv.dispatch({ effects: this.unified.reconfigure(this.unifiedExtension(orig, collapse)) });
+      } finally {
+        this.building = false;
+      }
+      this.emit(true);
+    }
+  }
+
+  /** Re-measures after the host element was hidden/resized. */
+  remeasure() {
+    for (const v of this.views()) v.requestMeasure();
+    this.emit(true);
+  }
+
+  focus() {
+    this.lastFocused?.focus();
+  }
+
+  // --- Navigation ---------------------------------------------------------------------------
+
+  /** Moves to chunk `i` (0-based) and scrolls it to the middle. */
+  goTo(i: number) {
+    const chunks = this.chunks();
+    const view = this.rightView();
+    if (!view || chunks.length === 0) return;
+    const idx = ((i % chunks.length) + chunks.length) % chunks.length;
+    const pos = Math.min(chunks[idx].fromB, view.state.doc.length);
+    this.current = idx;
+    view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+    this.emit(false);
+  }
+
+  next() {
+    this.goTo(this.current < 0 ? this.chunkIndexAtCursor(1) : this.current + 1);
+  }
+
+  prev() {
+    this.goTo(this.current < 0 ? this.chunkIndexAtCursor(-1) : this.current - 1);
+  }
+
+  /** First chunk after (dir 1) or before (dir -1) the cursor of the right editor. */
+  private chunkIndexAtCursor(dir: 1 | -1): number {
+    const view = this.rightView();
+    const chunks = this.chunks();
+    if (!view) return 0;
+    const lineStart = view.state.doc.lineAt(view.state.selection.main.head).from;
+    if (dir === 1) {
+      const i = chunks.findIndex((c) => c.fromB > lineStart);
+      return i < 0 ? 0 : i;
+    }
+    for (let i = chunks.length - 1; i >= 0; i--) if (chunks[i].fromB < lineStart) return i;
+    return chunks.length - 1;
+  }
+
+  // --- Editing ------------------------------------------------------------------------------
+
+  undo() {
+    const v = this.lastFocused ?? this.rightView();
+    if (v) {
+      undo(v);
+      v.focus();
+    }
+  }
+
+  redo() {
+    const v = this.lastFocused ?? this.rightView();
+    if (v) {
+      redo(v);
+      v.focus();
+    }
+  }
+
+  /** Copies one difference block. `ltr` = left onto right, `rtl` = right onto left. */
+  copyChunk(i: number, dir: CopyDir) {
+    const chunks = this.chunks();
+    const c = chunks[i];
+    if (!c) return;
+    if (this.mv) {
+      const [src, dst] = dir === "ltr" ? [this.mv.a, this.mv.b] : [this.mv.b, this.mv.a];
+      dst.dispatch({ changes: this.copySpec(c, src, dst, dir), userEvent: "revert" });
+    } else if (this.uv) {
+      const pos = Math.min(c.fromB, this.uv.state.doc.length);
+      if (dir === "ltr") rejectChunk(this.uv, pos);
+      else acceptChunk(this.uv, pos);
+    }
+  }
+
+  /** Copies the difference block the cursor/selection currently points at. */
+  copyCurrent(dir: CopyDir) {
+    const chunks = this.chunks();
+    if (chunks.length === 0) return;
+    const i = this.current >= 0 ? this.current : this.chunkIndexAtCursor(1);
+    this.copyChunk(i, dir);
+  }
+
+  copyAll(dir: CopyDir) {
+    if (this.mv) {
+      const [src, dst] = dir === "ltr" ? [this.mv.a, this.mv.b] : [this.mv.b, this.mv.a];
+      const specs: ChangeSpec[] = this.chunks().map((c) => this.copySpec(c, src, dst, dir));
+      if (specs.length) dst.dispatch({ changes: specs, userEvent: "revert" });
+    } else if (this.uv) {
+      const orig = getOriginalDoc(this.uv.state);
+      const doc = this.uv.state.doc;
+      if (dir === "ltr") {
+        this.uv.dispatch({ changes: { from: 0, to: doc.length, insert: orig.toString() } });
+      } else {
+        const changes = ChangeSet.of({ from: 0, to: orig.length, insert: doc }, orig.length);
+        this.uv.dispatch({ effects: updateOriginalDoc.of({ doc, changes }) });
+      }
+    }
+  }
+
+  private copySpec(c: Chunk, src: EditorView, dst: EditorView, dir: CopyDir): ChangeSpec {
+    const [sf, st, df, dt] = dir === "ltr" ? [c.fromA, c.toA, c.fromB, c.toB] : [c.fromB, c.toB, c.fromA, c.toA];
+    let insert = src.state.sliceDoc(sf, Math.max(sf, st - 1));
+    if (sf !== st && dt <= dst.state.doc.length) insert += "\n";
+    return { from: df, to: Math.min(dst.state.doc.length, dt), insert };
+  }
+
+  // --- Overview ruler -----------------------------------------------------------------------
+
+  markers(): Marker[] {
+    const view = this.rightView();
+    if (!view) return [];
+    const total = Math.max(1, view.contentHeight);
+    const len = view.state.doc.length;
+    return this.chunks().map((c) => {
+      const first = view.lineBlockAt(Math.min(c.fromB, len));
+      const last = c.toB > c.fromB ? view.lineBlockAt(Math.min(c.endB, len)) : first;
+      return {
+        top: first.top / total,
+        height: Math.max((last.bottom - first.top) / total, 0),
+        kind: chunkKind(c),
+      };
+    });
+  }
+}

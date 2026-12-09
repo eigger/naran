@@ -1,0 +1,209 @@
+// Incrementally built tree of a folder comparison. Lives outside React state: events arrive in
+// large batches, so the model is mutated in place and the UI re-reads it through `subscribe`.
+
+import type {
+  EntryKind,
+  EntryStatus,
+  EntryUpdate,
+  FolderEntry,
+  FolderProgress,
+  FolderSummary,
+  SideInfo,
+} from "../ipc/types";
+
+export interface FolderNode {
+  path: string;
+  name: string;
+  depth: number;
+  status: EntryStatus;
+  error: string | null;
+  left: SideInfo | null;
+  right: SideInfo | null;
+  parent: string; // "" for top level
+  children: string[];
+}
+
+export interface FolderRow {
+  node: FolderNode;
+  isDir: boolean;
+  expanded: boolean;
+  /** Number of decided, non-identical files below a folder. */
+  changed: number;
+}
+
+export interface FlattenOptions {
+  diffOnly: boolean;
+  query: string;
+  collapsed: ReadonlySet<string>;
+}
+
+const DIFFERING: ReadonlySet<EntryStatus> = new Set(["different", "leftOnly", "rightOnly", "typeMismatch", "error"]);
+
+export function sideKind(n: FolderNode): EntryKind | null {
+  return n.left?.kind ?? n.right?.kind ?? null;
+}
+
+export class FolderModel {
+  nodes = new Map<string, FolderNode>();
+  roots: string[] = [];
+  progress: FolderProgress | null = null;
+  summary: FolderSummary | null = null;
+  failed: string | null = null;
+  running = true;
+  version = 0;
+
+  private listeners = new Set<() => void>();
+  private unsorted = new Set<string>(); // parent paths ("" = roots) whose children need sorting
+  private cache: { version: number; key: string; rows: FolderRow[] } | null = null;
+
+  subscribe = (l: () => void) => {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  };
+  getVersion = () => this.version;
+
+  private notifyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Version changes immediately; listeners are notified at most every 60ms so event bursts coalesce. */
+  private bump() {
+    this.version++;
+    if (this.notifyTimer !== null) return;
+    this.notifyTimer = setTimeout(() => {
+      this.notifyTimer = null;
+      this.listeners.forEach((l) => l());
+    }, 60);
+  }
+
+  reset() {
+    this.nodes.clear();
+    this.roots = [];
+    this.unsorted.clear();
+    this.progress = null;
+    this.summary = null;
+    this.failed = null;
+    this.running = true;
+    this.cache = null;
+    this.bump();
+  }
+
+  applyEntries(entries: FolderEntry[]) {
+    for (const e of entries) {
+      const slash = e.path.lastIndexOf("/");
+      let parent = slash >= 0 ? e.path.slice(0, slash) : "";
+      if (parent && !this.nodes.has(parent)) parent = "";
+      const depth = parent ? this.nodes.get(parent)!.depth + 1 : 0;
+      this.nodes.set(e.path, {
+        path: e.path,
+        name: e.name,
+        depth,
+        status: e.status,
+        error: e.error,
+        left: e.left,
+        right: e.right,
+        parent,
+        children: [],
+      });
+      if (parent) this.nodes.get(parent)!.children.push(e.path);
+      else this.roots.push(e.path);
+      this.unsorted.add(parent);
+    }
+    this.bump();
+  }
+
+  applyUpdates(updates: EntryUpdate[]) {
+    for (const u of updates) {
+      const n = this.nodes.get(u.path);
+      if (n) {
+        n.status = u.status;
+        n.error = u.error;
+      }
+    }
+    this.bump();
+  }
+
+  setProgress(p: FolderProgress) {
+    this.progress = p;
+    this.bump();
+  }
+
+  setDone(summary: FolderSummary) {
+    this.summary = summary;
+    this.running = false;
+    this.bump();
+  }
+
+  setFailed(message: string) {
+    this.failed = message;
+    this.running = false;
+    this.bump();
+  }
+
+  private isDir(n: FolderNode) {
+    return n.children.length > 0 || sideKind(n) === "dir";
+  }
+
+  private sortPending() {
+    if (this.unsorted.size === 0) return;
+    const cmp = (a: string, b: string) => {
+      const na = this.nodes.get(a)!;
+      const nb = this.nodes.get(b)!;
+      const da = this.isDir(na) ? 0 : 1;
+      const db = this.isDir(nb) ? 0 : 1;
+      if (da !== db) return da - db;
+      const x = na.name.toLowerCase();
+      const y = nb.name.toLowerCase();
+      return x < y ? -1 : x > y ? 1 : 0;
+    };
+    for (const p of this.unsorted) {
+      if (p === "") this.roots.sort(cmp);
+      else this.nodes.get(p)?.children.sort(cmp);
+    }
+    this.unsorted.clear();
+  }
+
+  /** Visible rows for the current filters (memoized per model version and options). */
+  flatten(opts: FlattenOptions): FolderRow[] {
+    const key = `${opts.diffOnly}|${opts.query}|${[...opts.collapsed].join("\u0000")}`;
+    if (this.cache && this.cache.version === this.version && this.cache.key === key) return this.cache.rows;
+    this.sortPending();
+    const q = opts.query.trim().toLowerCase();
+    const rows: FolderRow[] = [];
+
+    const selfMatches = (n: FolderNode) =>
+      (!opts.diffOnly || n.status !== "same") && (!q || n.name.toLowerCase().includes(q));
+
+    // Returns [visible, changedFileCount]; pushes rows in display order.
+    const visit = (path: string, emit: boolean): [boolean, number] => {
+      const n = this.nodes.get(path)!;
+      const dir = this.isDir(n);
+      const collapsed = opts.collapsed.has(path);
+      if (!dir) {
+        const vis = selfMatches(n);
+        if (vis && emit) rows.push({ node: n, isDir: false, expanded: false, changed: 0 });
+        return [vis, DIFFERING.has(n.status) ? 1 : 0];
+      }
+      const at = rows.length;
+      let anyChild = false;
+      let changed = 0;
+      for (const c of n.children) {
+        const [v, ch] = visit(c, emit && !collapsed);
+        anyChild ||= v;
+        changed += ch;
+      }
+      // A folder is shown when it (or a descendant) passes the filters.
+      const vis = anyChild || selfMatches(n);
+      if (vis && emit) rows.splice(at, 0, { node: n, isDir: true, expanded: !collapsed, changed });
+      return [vis, changed];
+    };
+
+    for (const r of this.roots) visit(r, true);
+    this.cache = { version: this.version, key, rows };
+    return rows;
+  }
+
+  dirPaths(): string[] {
+    const out: string[] = [];
+    for (const n of this.nodes.values()) if (n.children.length > 0) out.push(n.path);
+    return out;
+  }
+}

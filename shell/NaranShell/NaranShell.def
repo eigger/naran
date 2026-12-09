@@ -1,0 +1,4 @@
+LIBRARY NaranShell
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

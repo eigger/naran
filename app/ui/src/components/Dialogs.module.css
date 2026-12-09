@@ -1,0 +1,9 @@
+.backdrop { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: center; justify-content: center; z-index: 100; }
+.dialog { width: min(480px, 92vw); padding: 20px; background: var(--bg-canvas); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+.dialog h2 { margin: 0 0 8px; font-size: 16px; }
+.dialog p { margin: 0 0 16px; line-height: 1.5; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.form { display: grid; grid-template-columns: 1fr 1.2fr; gap: 10px 12px; align-items: center; margin-top: 12px; }
+.toasts { position: fixed; right: 16px; bottom: 36px; display: flex; flex-direction: column; gap: 8px; z-index: 200; }
+.toast { max-width: 420px; padding: 8px 12px; background: var(--fg-default); color: var(--bg-canvas); border-radius: var(--radius); box-shadow: var(--shadow); cursor: pointer; word-break: break-all; }
+.error { background: var(--danger); color: #fff; }

@@ -1,0 +1,117 @@
+import { useEffect } from "react";
+import { api, events, guardWindowClose, inTauri } from "./ipc/api";
+import { dispatchFolderEvent } from "./folder/registry";
+import { recompareHandles, useStore, tabTitle } from "./store";
+import { TabBar } from "./components/TabBar";
+import { Welcome } from "./components/Welcome";
+import { FileTab } from "./components/FileTab";
+import { FolderTab } from "./components/FolderTab";
+import { DialogHost, Toasts } from "./components/Dialogs";
+import styles from "./App.module.css";
+
+export function App() {
+  const tabs = useStore((s) => s.tabs);
+  const activeId = useStore((s) => s.activeId);
+  const theme = useStore((s) => s.settings.theme);
+  const language = useStore((s) => s.settings.language);
+  const systemDark = useStore((s) => s.systemDark);
+  const lang = useStore((s) => s.lang());
+  const t = useStore((s) => s.t);
+
+  // Theme: follow the system unless overridden.
+  useEffect(() => {
+    const dark = theme === "dark" || (theme === "system" && systemDark);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  }, [theme, systemDark]);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const h = (e: MediaQueryListEvent) => useStore.getState().setSystemDark(e.matches);
+    mq.addEventListener("change", h);
+    return () => mq.removeEventListener("change", h);
+  }, []);
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang, language]);
+
+  // Window title follows the active tab.
+  useEffect(() => {
+    const tab = tabs.find((x) => x.id === activeId);
+    const title = tab ? `${tabTitle(tab, t)} - Naran` : "Naran";
+    document.title = title;
+    if (inTauri) {
+      void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().setTitle(title));
+    }
+  }, [tabs, activeId, t]);
+
+  // Startup: settings, initial CLI request, forwarded requests, folder events, close guard.
+  useEffect(() => {
+    const st = useStore.getState();
+    const unlisten: Array<() => void> = [];
+    let disposed = false;
+    const keep = (p: Promise<() => void>) => p.then((u) => (disposed ? u() : void unlisten.push(u)));
+
+    void (async () => {
+      await st.loadSettings();
+      // The listener must be registered BEFORE taking the queued requests: the backend queues
+      // requests until `take_initial_requests`, then emits events, so none can fall in between.
+      await keep(events.onOpenRequest((r) => useStore.getState().handleRequest(r)));
+      const initial = await api.takeInitialRequests();
+      for (const r of initial) useStore.getState().handleRequest(r);
+      if (useStore.getState().tabs.length === 0) useStore.getState().newTab();
+    })();
+
+    keep(events.onFolderResult((e) => dispatchFolderEvent(e)));
+    keep(events.onFolderProgress((p) => dispatchFolderEvent({ ...p, type: "progress" })));
+    keep(guardWindowClose(() => useStore.getState().tryCloseAll()));
+    return () => {
+      disposed = true;
+      unlisten.forEach((u) => u());
+    };
+  }, []);
+
+  // Global shortcuts that are not specific to a compare view.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const s = useStore.getState();
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        s.newTab();
+      } else if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        if (s.activeId) void s.closeTab(s.activeId);
+      } else if (e.key === "F5" || (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "r")) {
+        // The webview's own reload is disabled (browserAcceleratorKeys: false); F5 / Ctrl+R mean
+        // "compare again" for the active tab (file: re-diff or reload, folder: rescan).
+        e.preventDefault();
+        recompareHandles.get(s.activeId)?.();
+      } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void s.saveAll();
+      } else if (e.ctrlKey && e.key === "Tab") {
+        e.preventDefault();
+        const i = s.tabs.findIndex((x) => x.id === s.activeId);
+        const n = s.tabs.length;
+        if (n > 1) s.activate(s.tabs[(i + (e.shiftKey ? n - 1 : 1)) % n].id);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <div className={styles.app}>
+      <TabBar />
+      <main className={styles.main}>
+        {tabs.map((tab) => (
+          <section key={tab.id} className={styles.pane} hidden={tab.id !== activeId}>
+            {tab.kind === "welcome" && tab.id === activeId && <Welcome tab={tab} />}
+            {tab.kind === "file" && <FileTab tab={tab} active={tab.id === activeId} />}
+            {tab.kind === "folder" && <FolderTab tab={tab} />}
+          </section>
+        ))}
+      </main>
+      <DialogHost />
+      <Toasts />
+    </div>
+  );
+}

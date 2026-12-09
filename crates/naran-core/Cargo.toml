@@ -1,0 +1,22 @@
+[package]
+name = "naran-core"
+description = "Naran comparison engine: file IO, text diff, folder compare (UI independent)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+imara-diff.workspace = true
+encoding_rs.workspace = true
+chardetng.workspace = true
+tempfile.workspace = true
+rayon.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

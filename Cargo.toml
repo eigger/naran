@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["crates/naran-core", "app/src-tauri"]
+# Spikes are reference code with their own manifests; keep them out of the workspace.
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.80"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+imara-diff = "0.1"
+encoding_rs = "0.8"
+chardetng = "0.1"
+tempfile = "3"
+rayon = "1"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Storage_FileSystem"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"

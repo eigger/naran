@@ -1,0 +1,111 @@
+// Typed wrappers around the Tauri backend. Falls back to an in-memory mock in a plain browser
+// (used for UI development and the browser preview).
+
+import type {
+  CompareOptions,
+  CompareResult,
+  FileContent,
+  FolderOptions,
+  FolderProgress,
+  FolderResultEvent,
+  EolRun,
+  LineEnding,
+  OpenRequest,
+  Settings,
+} from "./types";
+import { mock } from "./mock";
+
+export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (!inTauri) return mock.invoke<T>(cmd, args);
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<T>(cmd, args);
+}
+
+export const api = {
+  openFile: (path: string, encoding?: string) => call<FileContent>("open_file", { path, encoding }),
+  saveFile: (
+    path: string,
+    text: string,
+    encoding: string,
+    bom: boolean,
+    lineEnding: LineEnding,
+    lineEndingRuns?: EolRun[],
+  ) => call<void>("save_file", { path, text, encoding, bom, lineEnding, lineEndingRuns }),
+  openCompare: (left: string, right: string, options?: CompareOptions) =>
+    call<CompareResult>("open_compare", { left, right, options }),
+  diffText: (left: string, right: string) => call<number[]>("diff_text", { left, right }),
+  classifyPaths: (left: string, right: string) => call<OpenRequest>("classify_paths", { left, right }),
+  takeInitialRequests: () => call<OpenRequest[]>("take_initial_requests"),
+  compareFolders: (left: string, right: string, options?: FolderOptions) =>
+    call<number>("compare_folders", { left, right, options }),
+  cancelJob: (jobId: number) => call<boolean>("cancel_job", { jobId }),
+  getSettings: () => call<Settings>("get_settings"),
+  setSettings: (settings: Settings) => call<Settings>("set_settings", { settings }),
+};
+
+type Unlisten = () => void;
+
+async function listen<T>(name: string, handler: (payload: T) => void): Promise<Unlisten> {
+  if (!inTauri) return mock.listen(name, handler as (p: unknown) => void);
+  const { listen: tauriListen } = await import("@tauri-apps/api/event");
+  return tauriListen<T>(name, (e) => handler(e.payload));
+}
+
+export const events = {
+  onOpenRequest: (h: (r: OpenRequest) => void) => listen<OpenRequest>("open-request", h),
+  onFolderProgress: (h: (p: FolderProgress) => void) => listen<FolderProgress>("folder-progress", h),
+  onFolderResult: (h: (e: FolderResultEvent) => void) => listen<FolderResultEvent>("folder-result", h),
+};
+
+/** Native folder/file picker. Returns null when cancelled or unavailable. */
+export async function pickPath(directory: boolean): Promise<string | null> {
+  if (!inTauri) return window.prompt(directory ? "Folder path" : "File path") || null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open({ directory, multiple: false });
+  return typeof r === "string" ? r : null;
+}
+
+export type FileDropEvent = { type: "over" | "leave" } | { type: "drop"; paths: string[] };
+
+/**
+ * Subscribes to OS file drag and drop through Tauri (the webview itself never sees DOM drag
+ * events while Tauri's drag-drop handling is on). Gives real file paths. Returns an unsubscribe.
+ */
+export async function onFileDrop(handler: (e: FileDropEvent) => void): Promise<Unlisten> {
+  if (!inTauri) return () => {};
+  const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+  return getCurrentWebview().onDragDropEvent((e) => {
+    const p = e.payload;
+    if (p.type === "enter" || p.type === "over") handler({ type: "over" });
+    else if (p.type === "leave") handler({ type: "leave" });
+    else if (p.type === "drop") handler({ type: "drop", paths: p.paths });
+  });
+}
+
+/** Intercepts the window close request (used to warn about unsaved changes). */
+export async function guardWindowClose(canClose: () => Promise<boolean> | boolean): Promise<Unlisten> {
+  if (!inTauri) {
+    const h = (e: BeforeUnloadEvent) => {
+      if (!canCloseSync()) e.preventDefault();
+    };
+    const canCloseSync = () => {
+      const r = canClose();
+      return typeof r === "boolean" ? r : true;
+    };
+    window.addEventListener("beforeunload", h);
+    return () => window.removeEventListener("beforeunload", h);
+  }
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const win = getCurrentWindow();
+  return win.onCloseRequested(async (e) => {
+    if (!(await canClose())) {
+      e.preventDefault();
+    } else {
+      // Destroy directly: close() would re-enter this handler.
+      e.preventDefault();
+      await win.destroy();
+    }
+  });
+}

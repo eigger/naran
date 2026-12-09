@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  Embedded in naran.exe by build.rs. Same content as tauri-build's default manifest
+  (Common Controls v6) plus the sparse package identity link: Windows gives naran.exe the
+  package identity of the registered Naran Sparse Package when it is launched.
+  publisher/packageName must equal Identity Publisher/Name in packaging/msix/AppxManifest.xml and
+  applicationId must equal its <Application Id>. Do not change them (CLAUDE.md).
+-->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <msix xmlns="urn:schemas-microsoft-com:msix.v1"
+        publisher="CN=Naran"
+        packageName="Naran"
+        applicationId="Naran"/>
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0"
+                        processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+    </dependentAssembly>
+  </dependency>
+</assembly>

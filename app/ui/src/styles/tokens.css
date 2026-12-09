@@ -1,0 +1,59 @@
+/* Design tokens (D-002). Light is the default; dark is selected via [data-theme="dark"]. */
+:root {
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "D2Coding", Consolas, "Courier New", monospace;
+  --radius: 6px;
+
+  --bg-canvas: #ffffff;
+  --bg-subtle: #f6f8fa;
+  --bg-inset: #eff2f5;
+  --bg-hover: #eaeef2;
+  --bg-active-line: #fff8c566;
+  --border: #d0d7de;
+  --fg-default: #1f2328;
+  --fg-muted: #656d76;
+  --accent: #0969da;
+  --accent-fg: #ffffff;
+  --accent-subtle: #ddf4ff;
+  --danger: #cf222e;
+  --success: #1a7f37;
+  --overlay: rgba(31, 35, 40, 0.4);
+  --shadow: 0 8px 24px rgba(140, 149, 159, 0.3);
+
+  --diff-add-line: #e6ffec;
+  --diff-add-word: #abf2bc;
+  --diff-del-line: #ffebe9;
+  --diff-del-word: #ffc1c0;
+  --diff-mod-line: #fff8c5;
+  --diff-mod-mark: #d4a72c;
+  --fold-bg: #ddf4ff;
+  --fold-fg: #0550ae;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #0d1117;
+  --bg-subtle: #161b22;
+  --bg-inset: #010409;
+  --bg-hover: #21262d;
+  --bg-active-line: #bb800926;
+  --border: #30363d;
+  --fg-default: #e6edf3;
+  --fg-muted: #8b949e;
+  --accent: #2f81f7;
+  --accent-fg: #ffffff;
+  --accent-subtle: #121d2f;
+  --danger: #f85149;
+  --success: #3fb950;
+  --overlay: rgba(1, 4, 9, 0.7);
+  --shadow: 0 8px 24px rgba(1, 4, 9, 0.8);
+
+  --diff-add-line: #12261e;
+  --diff-add-word: #1f6f3a;
+  --diff-del-line: #25171c;
+  --diff-del-word: #8e2a2e;
+  --diff-mod-line: #2a2110;
+  --diff-mod-mark: #bb8009;
+  --fold-bg: #121d2f;
+  --fold-fg: #79c0ff;
+}

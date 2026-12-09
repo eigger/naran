@@ -1,0 +1,280 @@
+import { create } from "zustand";
+import { api } from "./ipc/api";
+import type { OpenRequest, Settings } from "./ipc/types";
+import { resolveLang, translate, type Key, type Lang } from "./i18n";
+import { basename, errorMessage } from "./util";
+
+export type ViewMode = "split" | "unified";
+
+export type Tab =
+  | { id: string; kind: "welcome"; left: string; right: string }
+  | { id: string; kind: "file"; left: string; right: string; dirty: boolean; mode: ViewMode }
+  | { id: string; kind: "folder"; left: string; right: string };
+
+export interface Toast {
+  id: number;
+  kind: "info" | "error";
+  text: string;
+}
+
+export type DirtyChoice = "save" | "discard" | "cancel";
+
+export type Dialog =
+  | {
+      kind: "dirty";
+      title: string;
+      body: string;
+      discardLabel: string;
+      /** Label of the primary "save" button; null hides it. */
+      saveLabel: string | null;
+      resolve: (c: DirtyChoice) => void;
+    }
+  | { kind: "confirm"; body: string; resolve: (ok: boolean) => void }
+  | { kind: "settings" };
+
+/** Per-tab imperative hooks registered by the file compare view (save from outside the view). */
+export const fileTabHandles = new Map<string, { save: () => Promise<boolean> }>();
+
+/** Per-tab "compare again" (F5 / Ctrl+R), registered by file and folder tabs. */
+export const recompareHandles = new Map<string, () => void>();
+
+export const DEFAULT_SETTINGS: Settings = {
+  theme: "system",
+  language: "system",
+  fontSize: 13,
+  collapseMinLines: 8,
+  excludeNames: [".git", "node_modules"],
+  compareContents: true,
+};
+
+interface State {
+  tabs: Tab[];
+  activeId: string;
+  settings: Settings;
+  systemDark: boolean;
+  toasts: Toast[];
+  dialog: Dialog | null;
+
+  lang(): Lang;
+  isDark(): boolean;
+  t(key: Key, params?: Record<string, string | number>): string;
+
+  loadSettings(): Promise<void>;
+  updateSettings(patch: Partial<Settings>): Promise<void>;
+  setSystemDark(v: boolean): void;
+
+  newTab(): string;
+  activate(id: string): void;
+  setDirty(id: string, dirty: boolean): void;
+  setMode(id: string, mode: ViewMode): void;
+  closeTab(id: string): Promise<boolean>;
+  tryCloseAll(): Promise<boolean>;
+  /** Saves every modified file tab. Resolves false if any save failed or was declined. */
+  saveAll(): Promise<boolean>;
+  openFileCompare(left: string, right: string, replaceId?: string): void;
+  openFolderCompare(left: string, right: string, replaceId?: string): void;
+  handleRequest(req: OpenRequest, replaceId?: string): void;
+  openPair(left: string, right: string, replaceId?: string): Promise<void>;
+
+  toast(text: string, kind?: Toast["kind"]): void;
+  dismissToast(id: number): void;
+  askDirty(opts: { body: string; discardLabel: string; saveLabel: string | null }): Promise<DirtyChoice>;
+  askConfirm(body: string): Promise<boolean>;
+  openSettings(): void;
+  closeDialog(): void;
+}
+
+let seq = 0;
+const nextId = () => `t${++seq}`;
+let toastSeq = 0;
+
+export function tabTitle(tab: Tab, t: (k: Key) => string): string {
+  if (tab.kind === "welcome") return t("tab.welcome");
+  const l = basename(tab.left);
+  const r = basename(tab.right);
+  const pair = l === r ? l : `${l} ↔ ${r}`;
+  return tab.kind === "folder" ? `${t("tab.folderPrefix")}: ${pair}` : pair;
+}
+
+export const useStore = create<State>((set, get) => ({
+  tabs: [],
+  activeId: "",
+  settings: DEFAULT_SETTINGS,
+  systemDark: typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches,
+  toasts: [],
+  dialog: null,
+
+  lang: () => resolveLang(get().settings.language),
+  isDark: () => {
+    const th = get().settings.theme;
+    return th === "dark" || (th === "system" && get().systemDark);
+  },
+  t: (key, params) => translate(get().lang(), key, params),
+
+  async loadSettings() {
+    try {
+      set({ settings: { ...DEFAULT_SETTINGS, ...(await api.getSettings()) } });
+    } catch (e) {
+      get().toast(errorMessage(e), "error");
+    }
+  },
+  async updateSettings(patch) {
+    const next = { ...get().settings, ...patch };
+    set({ settings: next });
+    try {
+      await api.setSettings(next);
+    } catch (e) {
+      get().toast(errorMessage(e), "error");
+    }
+  },
+  setSystemDark: (v) => set({ systemDark: v }),
+
+  newTab() {
+    const id = nextId();
+    set((s) => ({ tabs: [...s.tabs, { id, kind: "welcome", left: "", right: "" }], activeId: id }));
+    return id;
+  },
+  activate: (id) => set({ activeId: id }),
+  setDirty: (id, dirty) =>
+    set((s) => ({
+      tabs: s.tabs.map((t) => (t.id === id && t.kind === "file" && t.dirty !== dirty ? { ...t, dirty } : t)),
+    })),
+  setMode: (id, mode) =>
+    set((s) => ({ tabs: s.tabs.map((t) => (t.id === id && t.kind === "file" ? { ...t, mode } : t)) })),
+
+  async closeTab(id) {
+    const tab = get().tabs.find((t) => t.id === id);
+    if (!tab) return true;
+    if (tab.kind === "file" && tab.dirty) {
+      const choice = await get().askDirty({
+        body: get().t("dirty.tabBody", { name: tabTitle(tab, get().t) }),
+        discardLabel: get().t("dirty.discard"),
+        saveLabel: get().t("dirty.save"),
+      });
+      if (choice === "cancel") return false;
+      if (choice === "save") {
+        const ok = await fileTabHandles.get(id)?.save();
+        if (!ok) return false;
+      }
+    }
+    fileTabHandles.delete(id);
+    recompareHandles.delete(id);
+    set((s) => {
+      const idx = s.tabs.findIndex((t) => t.id === id);
+      const tabs = s.tabs.filter((t) => t.id !== id);
+      let activeId = s.activeId;
+      if (activeId === id) activeId = tabs[Math.min(idx, tabs.length - 1)]?.id ?? "";
+      return { tabs, activeId };
+    });
+    if (get().tabs.length === 0) get().newTab();
+    return true;
+  },
+
+  async tryCloseAll() {
+    const dirty = get().tabs.filter((t) => t.kind === "file" && t.dirty);
+    if (dirty.length === 0) return true;
+    const choice = await get().askDirty({
+      body: get().t("dirty.windowBody", { n: dirty.length }),
+      discardLabel: get().t("dirty.discardClose"),
+      saveLabel: get().t("dirty.saveAll"),
+    });
+    if (choice === "save") return get().saveAll();
+    return choice === "discard";
+  },
+
+  async saveAll() {
+    // Sequential: a failed save keeps its tab dirty and stops the batch with an error toast.
+    for (const tab of get().tabs) {
+      if (tab.kind !== "file" || !tab.dirty) continue;
+      const handle = fileTabHandles.get(tab.id);
+      if (handle && !(await handle.save())) return false;
+    }
+    return true;
+  },
+
+  openFileCompare(left, right, replaceId) {
+    const existing = get().tabs.find((t) => t.kind === "file" && t.left === left && t.right === right);
+    if (existing) return set({ activeId: existing.id });
+    const tab: Tab = { id: nextId(), kind: "file", left, right, dirty: false, mode: "split" };
+    set((s) => placeTab(s, tab, replaceId));
+  },
+  openFolderCompare(left, right, replaceId) {
+    const tab: Tab = { id: nextId(), kind: "folder", left, right };
+    set((s) => placeTab(s, tab, replaceId));
+  },
+
+  handleRequest(req, replaceId) {
+    const { t } = get();
+    switch (req.kind) {
+      case "file":
+        return get().openFileCompare(req.left, req.right, replaceId);
+      case "folder":
+        return get().openFolderCompare(req.left, req.right, replaceId);
+      case "mismatch":
+        return get().toast(t("open.mismatch"), "error");
+      case "missing":
+        return get().toast(t("open.missing"), "error");
+      case "single": {
+        const id = replaceId ?? get().newTab();
+        set((s) => ({ tabs: s.tabs.map((x) => (x.id === id && x.kind === "welcome" ? { ...x, left: req.left } : x)) }));
+      }
+    }
+  },
+
+  async openPair(left, right, replaceId) {
+    if (!left.trim() || !right.trim()) return get().toast(get().t("open.needTwo"), "error");
+    try {
+      get().handleRequest(await api.classifyPaths(left, right), replaceId);
+    } catch (e) {
+      get().toast(errorMessage(e), "error");
+    }
+  },
+
+  toast(text, kind = "info") {
+    const id = ++toastSeq;
+    set((s) => ({ toasts: [...s.toasts, { id, kind, text }] }));
+    setTimeout(() => get().dismissToast(id), kind === "error" ? 8000 : 2500);
+  },
+  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })),
+
+  askDirty: (o) =>
+    new Promise((resolve) =>
+      set({
+        dialog: {
+          kind: "dirty",
+          title: get().t("dirty.title"),
+          body: o.body,
+          discardLabel: o.discardLabel,
+          saveLabel: o.saveLabel,
+          resolve: (c) => {
+            set({ dialog: null });
+            resolve(c);
+          },
+        },
+      }),
+    ),
+  askConfirm: (body) =>
+    new Promise((resolve) =>
+      set({
+        dialog: {
+          kind: "confirm",
+          body,
+          resolve: (ok) => {
+            set({ dialog: null });
+            resolve(ok);
+          },
+        },
+      }),
+    ),
+  openSettings: () => set({ dialog: { kind: "settings" } }),
+  closeDialog: () => set({ dialog: null }),
+}));
+
+function placeTab(s: State, tab: Tab, replaceId?: string): Partial<State> {
+  const target = replaceId ? s.tabs.find((t) => t.id === replaceId && t.kind === "welcome") : undefined;
+  if (target) return { tabs: s.tabs.map((t) => (t.id === target.id ? tab : t)), activeId: tab.id };
+  // Reuse an untouched start tab instead of piling up empty tabs.
+  const empty = s.tabs.length === 1 && s.tabs[0].kind === "welcome" && !s.tabs[0].left ? s.tabs[0] : undefined;
+  if (empty) return { tabs: [tab], activeId: tab.id };
+  return { tabs: [...s.tabs, tab], activeId: tab.id };
+}

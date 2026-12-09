@@ -1,0 +1,71 @@
+# CI: tests on every pull request and on pushes to main. Uses NO secrets (forks get none, D-007).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust (naran-core, workspace)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+      - name: License check (cargo-deny)
+        if: ${{ hashFiles('deny.toml') != '' }}
+        uses: EmbarkStudios/cargo-deny-action@v2
+
+  frontend:
+    name: Frontend (app/ui)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app/ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/ui/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck --if-present
+      - run: npm run lint --if-present
+      - run: npm test --if-present
+      - run: npm run build
+
+  shell-and-packaging:
+    name: Shell DLL and Sparse Package (no signing)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build NaranShell.dll
+        shell: powershell
+        run: ./scripts/build-shell.ps1
+      - name: Pack identity package (unsigned, validation only)
+        shell: powershell
+        run: ./scripts/pack-identity.ps1 -NoSign
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-build-log
+          path: out/shell/build.log
