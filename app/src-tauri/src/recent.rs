@@ -391,7 +391,10 @@ mod tests {
         let bytes = [0xff, 0xfe, 0x80, b'{'];
         std::fs::write(&path, bytes).unwrap();
         record_at(&path, RecentKind::File, "a".into(), "b".into(), 5).unwrap();
-        assert_eq!(std::fs::read(dir.path().join("recent.json.bak")).unwrap(), bytes);
+        assert_eq!(
+            std::fs::read(dir.path().join("recent.json.bak")).unwrap(),
+            bytes
+        );
         assert_eq!(read_list(&path).unwrap().len(), 1);
     }
 
@@ -399,7 +402,8 @@ mod tests {
     fn all_invalid_entries_count_as_corrupt() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("recent.json");
-        let text = r#"{"version":1,"entries":[{"kind":"bogus","left":"x","right":"y","openedMs":1}]}"#;
+        let text =
+            r#"{"version":1,"entries":[{"kind":"bogus","left":"x","right":"y","openedMs":1}]}"#;
         std::fs::write(&path, text).unwrap();
         assert!(read_list(&path).unwrap().is_empty());
         assert_eq!(
