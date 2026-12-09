@@ -2288,7 +2288,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "naran-app"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "naran-core",
  "serde",
@@ -2304,7 +2304,7 @@ dependencies = [
 
 [[package]]
 name = "naran-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "chardetng",
  "encoding_rs",
