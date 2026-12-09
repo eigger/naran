@@ -54,7 +54,7 @@ npm --prefix app/ui test
 npm --prefix app/ui run build
 ```
 
-[Windows CI](https://github.com/eigger/naran/actions/workflows/ci.yml)는 Rust·프런트엔드 검사와 x64 설치 파일 빌드를 실행합니다. [아키텍처](docs/03-architecture.md) · [화면과 단축키](docs/04-ui-design.md) · [설치 및 배포](docs/07-packaging.md) · [로드맵](docs/08-roadmap.md)
+[Windows CI](https://github.com/eigger/naran/actions/workflows/ci.yml)는 Rust·프런트엔드 검사와 테스트를 실행합니다. x64 설치 파일은 릴리스 단계에서 빌드하고 서명합니다. [아키텍처](docs/03-architecture.md) · [화면과 단축키](docs/04-ui-design.md) · [설치 및 배포](docs/07-packaging.md) · [로드맵](docs/08-roadmap.md)
 
 ## 라이선스
 
