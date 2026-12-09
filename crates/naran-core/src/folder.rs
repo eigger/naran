@@ -183,6 +183,9 @@ pub struct SideInfo {
 pub struct FolderEntry {
     /// Relative path using `/` separators. Parents are always emitted before their children.
     pub path: String,
+    /// Right-side spelling when a case-insensitive match has a different path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub right_path: Option<String>,
     /// Last path component.
     pub name: String,
     pub status: EntryStatus,
@@ -389,6 +392,7 @@ fn scan_side(
 
 struct Pair {
     rel: String,
+    right_path: Option<String>,
     left: Option<Scanned>,
     right: Option<Scanned>,
 }
@@ -597,13 +601,17 @@ pub fn compare_folders(
                 key = format!("{key}\u{1}{rel}");
             }
             let pair = map.entry(key).or_insert_with(|| Pair {
-                rel,
+                rel: rel.clone(),
+                right_path: None,
                 left: None,
                 right: None,
             });
             if is_left {
                 pair.left = Some(s);
             } else {
+                if pair.rel != rel {
+                    pair.right_path = Some(rel);
+                }
                 pair.right = Some(s);
             }
         }
@@ -637,6 +645,7 @@ pub fn compare_folders(
             .unwrap_or_default();
         entries.push(FolderEntry {
             path: p.rel,
+            right_path: p.right_path,
             name,
             status,
             error,

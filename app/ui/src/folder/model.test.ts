@@ -19,6 +19,17 @@ function sample() {
 }
 
 describe("FolderModel", () => {
+  it("keeps the right-side path and attaches right-only files below a paired folder", () => {
+    const model = new FolderModel();
+    model.applyEntries([{ ...dir("Docs"), rightPath: "docs" }]);
+    model.applyEntries([
+      { ...file("Docs/Readme.TXT", "different"), rightPath: "docs/readme.txt" },
+      { ...file("docs/extra.txt", "rightOnly"), left: null },
+    ]);
+    expect(model.nodes.get("Docs/Readme.TXT")?.rightPath).toBe("docs/readme.txt");
+    expect(model.nodes.get("Docs")?.children).toEqual(["Docs/Readme.TXT", "docs/extra.txt"]);
+  });
+
   it("orders folders first, then names, children below parents", () => {
     expect(sample().flatten(none).map((r) => r.node.path)).toEqual(["b", "b/a.txt", "b/z.txt", "c", "c/x.txt", "a.txt"]);
   });

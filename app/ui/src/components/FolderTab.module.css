@@ -28,12 +28,12 @@
 .twisty { width: 16px; height: 16px; flex: none; border: none; background: none; padding: 0; color: var(--fg-muted); cursor: pointer; line-height: 1; }
 .icon { opacity: 0.55; }
 .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.badge { margin-left: 6px; padding: 0 6px; border-radius: 10px; background: var(--diff-mod-mark); color: #fff; font-size: 11px; white-space: nowrap; }
+.badge { margin-left: 6px; padding: 0 6px; border-radius: 10px; border: 1px solid var(--diff-mod-mark); background: var(--bg-canvas); color: var(--diff-mod-fg); font-size: 11px; white-space: nowrap; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .date { color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .statusCell { display: flex; }
 .pill { padding: 0 8px; border-radius: 10px; font-size: 11px; line-height: 18px; border: 1px solid var(--border); background: var(--bg-canvas); color: var(--fg-muted); }
-.pill_different { border-color: var(--diff-mod-mark); color: var(--diff-mod-mark); }
+.pill_different { border-color: var(--diff-mod-mark); color: var(--diff-mod-fg); }
 .pill_leftOnly { border-color: var(--danger); color: var(--danger); }
 .pill_rightOnly { border-color: var(--success); color: var(--success); }
 .pill_typeMismatch, .pill_error { border-color: var(--danger); color: var(--danger); }

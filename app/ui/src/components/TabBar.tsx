@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { useStore, tabTitle } from "../store";
 import { formatShortcuts } from "../platform";
 import styles from "./TabBar.module.css";
@@ -7,42 +8,90 @@ export function TabBar() {
   const activeId = useStore((s) => s.activeId);
   const t = useStore((s) => s.t);
   const { activate, closeTab, newTab, openSettings } = useStore.getState();
+  const selectedTab = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    selectedTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeId, tabs.length]);
+
+  const close = async (id: string, trigger: HTMLElement) => {
+    const restoreFocus = document.activeElement === trigger;
+    if (await closeTab(id) && restoreFocus) {
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) selectedTab.current?.focus();
+      });
+    }
+  };
+
+  const onTabKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const count = tabs.length;
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft": next = (index + count - 1) % count; break;
+      case "ArrowRight": next = (index + 1) % count; break;
+      case "Home": next = 0; break;
+      case "End": next = count - 1; break;
+      case "Delete":
+        event.preventDefault();
+        void close(tabs[index].id, event.currentTarget);
+        return;
+      default: return;
+    }
+    event.preventDefault();
+    const id = tabs[next].id;
+    activate(id);
+    document.getElementById(`tab-${id}`)?.focus();
+  };
 
   return (
-    <div className={styles.bar} role="tablist">
-      {tabs.map((tab) => {
-        const title = tabTitle(tab, t);
-        const dirty = tab.kind === "file" && tab.dirty;
-        return (
-          <div
-            key={tab.id}
-            role="tab"
-            aria-selected={tab.id === activeId}
-            className={`${styles.tab} ${tab.id === activeId ? styles.active : ""}`}
-            title={tab.kind === "welcome" ? undefined : `${tab.left}\n${tab.right}`}
-            onClick={() => activate(tab.id)}
-            onAuxClick={(e) => {
-              if (e.button === 1) void closeTab(tab.id);
-            }}
-          >
-            <span className={styles.kind}>{tab.kind === "folder" ? "▤" : tab.kind === "file" ? "≡" : "＋"}</span>
-            <span className={styles.title}>{title}</span>
-            {dirty && <span className={styles.dirty} aria-label="modified">●</span>}
-            <button
-              className={styles.close}
-              aria-label={t("tab.close")}
-              title={t("tab.close")}
-              onClick={(e) => {
-                e.stopPropagation();
-                void closeTab(tab.id);
+    <div className={styles.bar}>
+      <div className={styles.tabs} role="tablist" aria-label={t("tab.list")}>
+        {tabs.map((tab, index) => {
+          const title = tabTitle(tab, t);
+          const dirty = tab.kind === "file" && tab.dirty;
+          const active = tab.id === activeId;
+          return (
+            <div
+              key={tab.id}
+              role="presentation"
+              className={`${styles.tab} ${active ? styles.active : ""}`}
+              title={tab.kind === "welcome" ? undefined : `${tab.left}\n${tab.right}`}
+              onAuxClick={(e) => {
+                if (e.button === 1) void closeTab(tab.id);
               }}
             >
-              ×
-            </button>
-          </div>
-        );
-      })}
-      <button className={`btn icon ${styles.add}`} onClick={() => newTab()} title={formatShortcuts(`${t("tab.new")} (Ctrl+T)`)}>
+              <button
+                ref={active ? selectedTab : undefined}
+                id={`tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-controls={`panel-${tab.id}`}
+                aria-selected={active}
+                aria-label={dirty ? `${title}, ${t("tab.modified")}` : undefined}
+                tabIndex={active ? 0 : -1}
+                className={styles.selectTab}
+                onClick={() => activate(tab.id)}
+                onKeyDown={(e) => onTabKey(e, index)}
+              >
+                <span className={styles.kind} aria-hidden="true">{tab.kind === "folder" ? "▤" : tab.kind === "file" ? "≡" : "＋"}</span>
+                <span className={styles.title}>{title}</span>
+                {dirty && <span className={styles.dirty} aria-hidden="true">●</span>}
+              </button>
+              <button
+                type="button"
+                className={styles.close}
+                aria-label={`${t("tab.close")}, ${title}`}
+                title={t("tab.close")}
+                tabIndex={active ? 0 : -1}
+                onClick={(e) => void close(tab.id, e.currentTarget)}
+              >
+                ×
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <button className={`btn icon ${styles.add}`} onClick={() => newTab()} aria-label={t("tab.new")} title={formatShortcuts(`${t("tab.new")} (Ctrl+T)`)}>
         +
       </button>
       <div className={styles.spacer} />

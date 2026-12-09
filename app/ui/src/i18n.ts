@@ -35,6 +35,8 @@ const ko = {
 
   "app.name": "Naran",
   "tab.new": "새 탭",
+  "tab.list": "비교 탭",
+  "tab.modified": "수정됨",
   "tab.close": "탭 닫기",
   "tab.folderPrefix": "폴더",
   "tab.welcome": "시작",
@@ -227,6 +229,8 @@ const en: Record<Key, string> = {
 
   "app.name": "Naran",
   "tab.new": "New tab",
+  "tab.list": "Comparison tabs",
+  "tab.modified": "Modified",
   "tab.close": "Close tab",
   "tab.folderPrefix": "Folder",
   "tab.welcome": "Start",

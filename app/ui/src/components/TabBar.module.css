@@ -1,16 +1,18 @@
-.bar { display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; background: var(--bg-subtle); border-bottom: 1px solid var(--border); height: 42px; }
-.bar > :global(.btn) { align-self: center; margin-bottom: 4px; }
+.bar { display: flex; align-items: center; gap: 2px; padding: 6px 8px 0; background: var(--bg-subtle); border-bottom: 1px solid var(--border); }
+.bar > :global(.btn) { flex: none; align-self: flex-start; margin-top: 1px; }
+.tabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .tab {
-  display: flex; align-items: center; gap: 6px; max-width: 260px; min-width: 100px; height: 34px; padding: 0 6px 0 10px;
+  display: flex; flex: 0 0 auto; align-items: center; max-width: 260px; min-width: 100px; height: 35px; padding-right: 6px;
   border: 1px solid transparent; border-bottom: none; border-radius: var(--radius) var(--radius) 0 0;
-  color: var(--fg-muted); cursor: default;
+  color: var(--fg-muted);
 }
 .tab:hover { background: var(--bg-hover); }
-.active { background: var(--bg-canvas); border-color: var(--border); color: var(--fg-default); margin-bottom: -1px; height: 35px; }
+.active { background: var(--bg-canvas); border-color: var(--border); color: var(--fg-default); }
+.selectTab { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; height: 100%; padding: 0 6px 0 9px; border: 0; border-radius: inherit; background: none; cursor: pointer; }
 .kind { opacity: 0.6; }
 .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dirty { color: var(--diff-mod-mark); font-size: 10px; }
-.close { width: 20px; height: 20px; border: none; border-radius: 4px; background: none; cursor: pointer; color: var(--fg-muted); line-height: 1; font-size: 15px; }
+.close { flex: none; width: 20px; height: 20px; border: none; border-radius: 4px; background: none; cursor: pointer; color: var(--fg-muted); line-height: 1; font-size: 15px; }
 .close:hover { background: var(--bg-hover); color: var(--fg-default); }
 .add { margin-left: 4px; }
 .spacer { flex: 1; }
