@@ -37,9 +37,6 @@ const PHRASES = {
 
 const SIDES = ["left", "right"] as const;
 
-/** Re-diff after a partial reload. One place, so compare options can be passed here later. */
-const diffTexts = (left: string, right: string) => api.diffText(left, right);
-
 const EMPTY: CompareSnapshot = {
   dirtyLeft: false, dirtyRight: false, chunkCount: 0, current: -1, line: 1, col: 1, layoutVersion: 0, rediffPending: false,
 };
@@ -337,13 +334,21 @@ export function FileTab({ tab, active }: Props) {
         }
         const current = c.getDocs();
         const texts = { left: current.left.toString(), right: current.right.toString(), [side]: fresh.text };
-        const hunks = await diffTexts(texts.left, texts.right);
+        // The tab's current compare options, like every other re-diff. `build` replaces the
+        // controller's state wholesale (pending deferred re-diff, alignment pads), so no stale
+        // chunks of the old texts can land afterwards.
+        const options = optionsRef.current;
+        const hunks = await api.diffText(texts.left, texts.right, options);
         const now = c.getDocs();
         if (!now.left.eq(current.left) || !now.right.eq(current.right)) return false;
+        if (!sameDiffOptions(options, optionsRef.current)) {
+          pendingCheck.current[side] = true; // options changed while waiting: check again afterwards
+          return false;
+        }
         const top = c.scroller?.scrollTop ?? 0;
         const view = c.captureViewState();
-        built.current = { ...texts, hunks };
-        c.build(modeRef.current, texts.left, texts.right, hunks, false);
+        built.current = { ...texts, hunks, options };
+        c.build(modeRef.current, texts.left, texts.right, hunks, false, options);
         c.markSaved(side, c.getDocs()[side]);
         if (view) c.restoreViewState(view);
         const restore = () => {
