@@ -1,60 +1,58 @@
 # Naran (나란)
 
-> GitHub처럼 보이고, Beyond Compare처럼 일하는 Windows용 파일·폴더 비교 도구
+[![Windows CI](https://github.com/eigger/naran/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eigger/naran/actions/workflows/ci.yml)
+[![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-0078D4)](#%EC%84%A4%EC%B9%98)
+[![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Sponsor](https://img.shields.io/badge/Sponsor-eigger-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/eigger)
 
-"나란히" 놓고 비교한다는 뜻의 이름입니다.
+Windows 11에서 두 파일이나 폴더를 나란히 비교하는 도구입니다. 텍스트 차이를 살펴보고 양쪽을 편집하거나, 필요한 변경 블록만 복사해 저장할 수 있습니다.
 
-## 주요 특징 (계획)
+## 주요 기능
 
-- GitHub 스타일 diff: Split / Unified 보기, 단어 단위 강조, 바뀌지 않은 구간 접기
-- 양쪽 편집과 블록 단위 복사, 키보드 중심 탐색
-- 폴더 비교와 동기화
-- **Windows 11 새 우클릭 메뉴**에 바로 표시
-- GitHub Releases의 setup.exe로 간단하게 설치·삭제, 자동 업데이트
-- Windows 11 (22H2 이상) 전용
+- **텍스트 비교** · 좌우 및 통합 보기, 줄과 단어 단위 강조, 변경 없는 부분 접기, 차이 미니맵
+- **편집과 저장** · 변경 블록 복사, 실행 취소, 인코딩·줄바꿈 유지, UTF-8·UTF-16·CP949 자동 감지
+- **폴더 비교** · 크기·수정 시간 또는 실제 내용으로 판정, 상태별 필터와 건수 표시, 이름 검색, 파일 비교 탭 열기
+- **Windows 탐색기** · 두 항목을 선택해 비교하거나 한 항목을 왼쪽으로 지정한 후 다른 항목과 비교
+- **화면 설정** · 한국어·영어, 라이트·다크·시스템 테마
 
-## 현재 상태
+## 설치
 
-**설계와 기술 검증(M0) 완료**, 다음은 MVP(M1) 구현입니다. 우클릭 메뉴, 대용량 비교 성능, 설치·업데이트를 각각 검증했습니다 ([spikes/](spikes/)). → [로드맵](docs/08-roadmap.md)
+지원 환경은 Windows 11 22H2 이상 x64입니다. 서명된 초기 베타 설치 파일은 배포 준비가 끝나면 [GitHub Releases](https://github.com/eigger/naran/releases)에 게시됩니다. 개발 빌드 및 서명 방법은 [설치 및 배포 문서](docs/07-packaging.md)에 있습니다.
 
-## 문서
+탐색기에서 비교할 파일 또는 폴더 두 개를 선택하고 **Naran으로 비교**를 실행합니다. Windows 버전에 따라 상황에 맞는 메뉴의 **앱 확장** 아래에 표시될 수 있습니다. 앱 안에서 경로를 입력하거나 끌어다 놓아도 됩니다.
 
-| 문서 | 내용 |
-|---|---|
-| [00. 결정 기록](docs/00-decisions.md) | 확정된 결정과 근거 |
-| [01. 개요](docs/01-overview.md) | 목표, 비목표, 대상 사용자, 시나리오 |
-| [02. 요구사항](docs/02-requirements.md) | 기능·비기능 요구사항과 우선순위 |
-| [03. 아키텍처](docs/03-architecture.md) | 기술 스택, 구성, IPC, 실행 흐름 |
-| [04. UI 설계](docs/04-ui-design.md) | 화면 구성, 단축키, 색상 |
-| [05. 탐색기 통합](docs/05-shell-integration.md) | Windows 11 우클릭 메뉴 |
-| [06. 비교 엔진](docs/06-diff-engine.md) | diff 알고리즘, 인코딩, 폴더 비교 |
-| [07. 설치 및 배포](docs/07-packaging.md) | 설치 프로그램, Sparse Package, 서명, 자동 업데이트 |
-| [08. 로드맵](docs/08-roadmap.md) | 마일스톤, 위험 요소 |
-
-## 폴더 구조
-
-```
-naran/
-├─ docs/                  설계 문서
-├─ app/
-│  ├─ src-tauri/          Tauri 백엔드 (Rust): CLI, 단일 인스턴스, IPC
-│  └─ ui/                 프론트엔드 (TypeScript + React + CodeMirror 6)
-├─ crates/
-│  └─ naran-core/         비교 엔진 (Rust 라이브러리, UI와 무관)
-├─ shell/
-│  └─ NaranShell/         Windows 11 우클릭 메뉴 확장 (C++/WinRT DLL)
-├─ packaging/
-│  ├─ msix/               Sparse Package 매니페스트, 패키지 자산
-│  └─ certs/              공개 인증서 (개인 키는 커밋 금지)
-├─ scripts/               빌드·패키징 스크립트
-├─ spikes/                기술 검증 코드와 결과 (참고용)
-└─ assets/
-   └─ icons/              앱 아이콘 원본
+```powershell
+naran.exe compare 'C:\before\config.json' 'C:\after\config.json'
+naran.exe compare 'C:\before' 'C:\after'
 ```
 
-## 기술 스택
+## 단축키
 
-Tauri 2 · Rust · TypeScript · React · CodeMirror 6 · C++/WinRT · NSIS + Sparse Package
+| 동작 | 키 |
+| --- | --- |
+| 다음 / 이전 차이 | `Ctrl+N` / `Ctrl+P` |
+| 현재 텍스트 블록을 오른쪽 / 왼쪽에 복사 | `Ctrl+R` / `Ctrl+L` |
+| 텍스트 또는 파일 이름 찾기 | `Ctrl+F` |
+| 저장 / 모두 저장 | `Ctrl+S` / `Ctrl+Shift+S` |
+| 다시 비교 | `F5` |
+| 새 탭 / 탭 닫기 | `Ctrl+T` / `Ctrl+W` |
+
+## 개발
+
+Rust stable, Node.js 24, Visual Studio C++ 빌드 도구, Windows SDK, WebView2가 필요합니다. 저장소 루트에서 실행합니다.
+
+```powershell
+npm --prefix app/ui ci
+npm --prefix app/ui run tauri -- dev
+```
+
+```powershell
+cargo test --locked --workspace
+npm --prefix app/ui test
+npm --prefix app/ui run build
+```
+
+[Windows CI](https://github.com/eigger/naran/actions/workflows/ci.yml)는 Rust·프런트엔드 검사와 x64 설치 파일 빌드를 실행합니다. [아키텍처](docs/03-architecture.md) · [화면과 단축키](docs/04-ui-design.md) · [설치 및 배포](docs/07-packaging.md) · [로드맵](docs/08-roadmap.md)
 
 ## 라이선스
 

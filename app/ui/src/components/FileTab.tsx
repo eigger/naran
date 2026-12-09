@@ -259,11 +259,16 @@ export function FileTab({ tab, active }: Props) {
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
-      if (phase !== "ready" || !ctrl) return;
+      if (phase !== "ready" || !ctrl || e.defaultPrevented || e.isComposing || useStore.getState().dialog) return;
       const k = e.key;
+      const control = e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey;
+      const letter = k.toLowerCase();
       let handled = true;
-      if (k === "F8" || (e.altKey && !e.ctrlKey && k === "ArrowDown")) ctrl.next();
-      else if (k === "F7" || (e.altKey && !e.ctrlKey && k === "ArrowUp")) ctrl.prev();
+      if ((control && letter === "n") || k === "F8" || (e.altKey && !e.ctrlKey && k === "ArrowDown")) ctrl.next();
+      else if ((control && letter === "p") || k === "F7" || (e.altKey && !e.ctrlKey && k === "ArrowUp")) ctrl.prev();
+      else if (control && (letter === "r" || letter === "l")) {
+        if (!e.repeat) ctrl.copyCurrent(letter === "r" ? "ltr" : "rtl");
+      }
       else if (e.altKey && e.ctrlKey && k === "ArrowRight") ctrl.copyAll("ltr");
       else if (e.altKey && e.ctrlKey && k === "ArrowLeft") ctrl.copyAll("rtl");
       else if (e.altKey && !e.ctrlKey && k === "ArrowRight") ctrl.copyCurrent("ltr");

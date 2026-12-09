@@ -101,7 +101,15 @@ winget 등록은 선택 사항입니다. 자체 서명 인증서로는 winget �
 - 태그(`v0.1.0`)를 푸시하면 워크플로가 실행됩니다. 서명 단계는 GitHub Environment `release`에서만 Secret에 접근합니다.
 - Tauri 번들러의 NSIS 템플릿에 설치/삭제 훅을 추가해 3·4단계 결과물을 등록합니다.
 
-## 자동 업데이트
+## GitHub Actions
+
+- `main`으로 보내는 PR과 `main` 푸시에서 Rust 검사·테스트, 프런트엔드 테스트·빌드, 서명 없는 x64 설치 파일 빌드를 실행합니다. 설치 파일은 CI 산출물에서 받을 수 있습니다.
+- `main`에 포함된 커밋에 버전 태그를 만들면 같은 CI를 다시 통과한 후 `release` 환경에서 서명과 배포를 진행합니다. 태그는 `Cargo.toml`의 워크스페이스 버전과 일치해야 합니다.
+- Dependabot은 Cargo, npm, GitHub Actions 의존성을 매주 확인합니다.
+
+## 자동 업데이트 계획
+
+현재 설치 파일 빌드에는 업데이트 배포용 서명과 메타데이터 생성 경로가 있습니다. 앱에서 업데이트를 확인하고 설치하는 기능은 로드맵에 있습니다.
 
 - **Tauri updater 플러그인**을 사용합니다. 업데이트 정보(`latest.json`)는 GitHub Releases에 올립니다.
 - 업데이트 파일은 Tauri 자체 서명 키(코드 서명과 별개, 무료)로 서명하고 앱이 검증합니다.
@@ -153,7 +161,7 @@ Export-Certificate    -Cert $cert -FilePath naran.cer
 - 패키지 버전: `MAJOR.MINOR.PATCH.0`
 - 한 곳(`Cargo.toml` 워크스페이스 버전)에서 관리하고 빌드 스크립트가 매니페스트와 `tauri.conf.json`에 반영
 
-## Git 연동 설정 안내 (사용자 문서용)
+## Git 연동 계획
 
 ```ini
 [diff]

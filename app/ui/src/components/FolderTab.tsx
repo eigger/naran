@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../ipc/api";
-import { FolderModel, type FolderRow } from "../folder/model";
+import { findDifferenceRow, FOLDER_STATUSES, FolderModel, type FolderRow } from "../folder/model";
 import { registerJob, unregisterJob } from "../folder/registry";
 import type { EntryStatus, SideInfo } from "../ipc/types";
 import { recompareHandles, useStore, type Tab } from "../store";
@@ -11,6 +11,7 @@ import styles from "./FolderTab.module.css";
 type Props = { tab: Extract<Tab, { kind: "folder" }> };
 
 const ROW_HEIGHT = 28;
+const DIFFERENCE_FILTER = new Set<EntryStatus>(FOLDER_STATUSES.filter((status) => status !== "same"));
 
 export function FolderTab({ tab }: Props) {
   const t = useStore((s) => s.t);
@@ -22,8 +23,9 @@ export function FolderTab({ tab }: Props) {
   const version = useSyncExternalStore(model.subscribe, model.getVersion);
 
   const jobRef = useRef<number | null>(null);
-  const [diffOnly, setDiffOnly] = useState(false);
+  const [statuses, setStatuses] = useState<ReadonlySet<EntryStatus>>(new Set());
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const listRef = useRef<VirtualListHandle>(null);
@@ -100,9 +102,51 @@ export function FolderTab({ tab }: Props) {
   };
 
   const rows = useMemo(
-    () => model.flatten({ diffOnly, query, collapsed }),
-    [model, version, diffOnly, query, collapsed], // eslint-disable-line react-hooks/exhaustive-deps
+    () => model.flatten({ statuses, query, collapsed }),
+    [model, version, statuses, query, collapsed], // eslint-disable-line react-hooks/exhaustive-deps
   );
+
+  const counts = useMemo(() => {
+    const totals = { same: 0, different: 0, leftOnly: 0, rightOnly: 0, typeMismatch: 0, error: 0, pending: 0 };
+    for (const node of model.nodes.values()) totals[node.status]++;
+    return totals;
+  }, [model, version]);
+  const differencesOnly = statuses.size === DIFFERENCE_FILTER.size && !statuses.has("same");
+
+  const toggleStatus = (status: EntryStatus) => {
+    setStatuses((current) => {
+      const next = new Set(current);
+      if (!next.delete(status)) next.add(status);
+      return next;
+    });
+  };
+
+  const moveDifference = useCallback((direction: 1 | -1) => {
+    const index = findDifferenceRow(rows, selected, direction);
+    if (index < 0) return;
+    setSelected(rows[index].node.path);
+    listRef.current?.focus();
+    listRef.current?.scrollToIndex(index);
+  }, [rows, selected]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const { activeId, dialog } = useStore.getState();
+      if (activeId !== tab.id || dialog || e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || e.metaKey) return;
+      const key = e.key.toLowerCase();
+      if (e.ctrlKey && key === "f") {
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      } else if ((e.ctrlKey && key === "n") || (!e.ctrlKey && key === "f8")) {
+        moveDifference(1);
+      } else if ((e.ctrlKey && key === "p") || (!e.ctrlKey && key === "f7")) {
+        moveDifference(-1);
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [tab.id, moveDifference]);
 
   const toggle = (path: string) =>
     setCollapsed((c) => {
@@ -123,7 +167,8 @@ export function FolderTab({ tab }: Props) {
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (rows.length === 0) return;
-    const idx = Math.max(0, rows.findIndex((r) => r.node.path === selected));
+    const current = rows.findIndex((r) => r.node.path === selected);
+    const idx = Math.max(0, current);
     const move = (to: number) => {
       const i = Math.min(rows.length - 1, Math.max(0, to));
       setSelected(rows[i].node.path);
@@ -131,7 +176,7 @@ export function FolderTab({ tab }: Props) {
     };
     const row = rows[idx];
     switch (e.key) {
-      case "ArrowDown": e.preventDefault(); return move(selected ? idx + 1 : 0);
+      case "ArrowDown": e.preventDefault(); return move(current + 1);
       case "ArrowUp": e.preventDefault(); return move(idx - 1);
       case "PageDown": e.preventDefault(); return move(idx + 15);
       case "PageUp": e.preventDefault(); return move(idx - 15);
@@ -150,11 +195,9 @@ export function FolderTab({ tab }: Props) {
   return (
     <div className={styles.root}>
       <div className={styles.toolbar}>
-        <label className={styles.check}>
-          <input type="checkbox" checked={diffOnly} onChange={(e) => setDiffOnly(e.target.checked)} />
-          {t("folder.diffOnly")}
-        </label>
-        <input className={`input ${styles.search}`} placeholder={t("folder.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input ref={searchRef} className={`input ${styles.search}`} aria-label={t("folder.search")} title={`${t("folder.search")} (Ctrl+F)`} placeholder={t("folder.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <button className="btn icon" onClick={() => moveDifference(-1)} aria-label={t("toolbar.prev")} title={t("toolbar.prev")}>↑</button>
+        <button className="btn icon" onClick={() => moveDifference(1)} aria-label={t("toolbar.next")} title={t("toolbar.next")}>↓</button>
         <label className={styles.check} title={t("folder.verifyContents.tip")}>
           <input type="checkbox" checked={compareContents} onChange={(e) => toggleContents(e.target.checked)} />
           {t("folder.verifyContents")}
@@ -168,6 +211,17 @@ export function FolderTab({ tab }: Props) {
         ) : (
           <button className="btn" onClick={() => void start()}>{t("folder.rescan")}</button>
         )}
+      </div>
+      <div className={styles.filters} role="group" aria-label={t("folder.resultFilters")}>
+        <button className={`btn ${statuses.size === 0 ? "active" : ""}`} aria-pressed={statuses.size === 0} onClick={() => setStatuses(new Set())}>{t("folder.showAll")}</button>
+        <button className={`btn ${differencesOnly ? "active" : ""}`} aria-pressed={differencesOnly} onClick={() => setStatuses(DIFFERENCE_FILTER)}>{t("folder.diffOnly")}</button>
+        <span className="sep" />
+        {FOLDER_STATUSES.map((status) => (
+          <button key={status} className={`btn ${statuses.has(status) ? "active" : ""}`} aria-pressed={statuses.has(status)} onClick={() => toggleStatus(status)}>
+            {t(status === "pending" && !model.running ? "folder.status.unchecked" : `folder.status.${status}`)}
+            <span className={styles.filterCount}>{counts[status].toLocaleString()}</span>
+          </button>
+        ))}
       </div>
 
       <div className={styles.progress} hidden={!model.running}>

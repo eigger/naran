@@ -2,27 +2,29 @@
 
 ## 마일스톤
 
-### M0. 설계와 검증 (현재)
+### M0. 설계와 검증 (완료)
 - [x] 이름 확정: Naran (나란)
 - [x] UI 방향 확정: GitHub 스타일 + 편집·병합 기능
 - [x] 설계 문서 초안 (이 폴더)
 - [x] 결정 대기 항목 확정: React, MIT, GitHub Releases, Windows 11 전용 ([00 결정 기록](00-decisions.md))
 - [x] 코드 서명 방법 결정: 자체 서명 + GitHub Secrets ([D-007](00-decisions.md#d-007-코드-서명-자체-서명-인증서))
-- [ ] 자체 서명 인증서 생성, 오프라인 백업, GitHub Environment `release`에 Secret 등록
 - [x] **기술 검증(Spike) 1**: 최소 `IExplorerCommand` DLL + 자체 서명 Sparse Package를 등록해 Windows 11 새 메뉴에 항목이 뜨는지 확인 → **성공**. 기본은 "앱 확장" 하위 메뉴 안에 표시되고, Windows 설정에서 켜면 첫 메뉴에 표시 ([결과](../spikes/01-shell-menu/RESULT.md))
 - [x] **기술 검증(Spike) 2**: Tauri + CodeMirror merge로 10만 줄 파일 비교 시 성능 측정 → **성공**. Rust 줄 단위 비교 + CodeMirror 화면으로 10만 줄 약 0.2초, 30만 줄 약 0.6초 ([결과](../spikes/02-diff-perf/RESULT.md))
 - [x] **기술 검증(Spike) 3**: NSIS 설치 프로그램에서 인증서 신뢰 등록, Sparse Package 등록·해제, Tauri updater 업데이트 후 UAC 없이 재등록되는지 확인 → **성공**. 업데이트 후에도 "앱 확장" 켜짐 유지. 업그레이드 중 인증서 제거 질문이 뜨는 문제는 제품 설치본에서 체크박스로 해결 ([결과](../spikes/03-installer/RESULT.md))
 
 > 가장 위험한 부분은 우클릭 메뉴입니다. 그래서 Spike 1을 가장 먼저 진행합니다.
 
-### M1. MVP (0.1)
+### M1. 초기 베타 (0.1)
 - 텍스트 파일 비교: Split/Unified, 단어 단위 강조, 접기, 미니맵
 - 편집, 블록 복사, Undo/Redo, 저장 (인코딩·줄바꿈 유지)
-- 폴더 비교: 빠른 판정 + 내용 판정, 다른 것만 보기, 더블클릭으로 파일 비교
+- 폴더 비교: 빠른 판정과 내용 검증, 상태별 표시 필터, 더블클릭으로 파일 비교
 - 우클릭 메뉴: 2개 선택 비교, 왼쪽 선택 → 비교
 - CLI `naran compare`, 단일 인스턴스 탭
 - 라이트/다크 테마, 한국어/영어
-- 자체 서명 setup.exe로 GitHub Releases에 첫 배포 (프리릴리스)
+- 배포 전 확인
+  - [ ] 배포용 공개 인증서 커밋과 `release` 환경 서명 자격 증명 등록
+  - [ ] 깨끗한 Windows 11 x64에서 설치, 탐색기로 비교 열기, 제거 확인
+  - [ ] GitHub Releases에 `v0.1.0` 프리릴리스 배포
 
 ### M2. 1.0 출시
 - 비교 옵션 (공백·대소문자·빈 줄 무시)

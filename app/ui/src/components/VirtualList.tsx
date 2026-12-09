@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 
 export interface VirtualListHandle {
+  focus(): void;
   scrollToIndex(i: number): void;
 }
 
@@ -31,6 +32,9 @@ export const VirtualList = forwardRef<VirtualListHandle, Props>(function Virtual
   }, []);
 
   useImperativeHandle(ref, () => ({
+    focus() {
+      el.current?.focus({ preventScroll: true });
+    },
     scrollToIndex(i) {
       const node = el.current;
       if (!node) return;

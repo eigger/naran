@@ -1,5 +1,7 @@
 .root { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
 .toolbar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); }
+.filterCount { opacity: 0.75; font-variant-numeric: tabular-nums; }
 .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .search { width: 200px; }
 .grow { flex: 1; }
