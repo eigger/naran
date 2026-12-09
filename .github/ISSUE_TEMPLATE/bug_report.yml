@@ -1,11 +1,11 @@
 name: 버그 제보 (Bug report)
-description: 문제를 알려 주세요. macOS·Linux는 미리 보기라 제보가 큰 도움이 됩니다.
+description: 문제를 알려 주세요.
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        macOS와 Linux는 미리 보기입니다. 아래 정보가 많을수록 빨리 고칠 수 있습니다.
+        아래 정보가 많을수록 빨리 고칠 수 있습니다.
   - type: dropdown
     id: os
     attributes:

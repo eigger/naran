@@ -119,9 +119,9 @@ winget 등록은 선택 사항입니다. 자체 서명 인증서로는 winget �
 - 패키지 이름과 게시자(`CN=Naran`)가 같으면 업데이트·재설치 후에도 "앱 확장" 켜짐 설정이 유지됩니다.
 - `latest.json`은 BOM 없는 UTF-8로 만듭니다.
 
-## macOS / Linux 배포 (미리 보기)
+## macOS / Linux 배포
 
-결정과 근거: [D-010](00-decisions.md#d-010-macoslinux-배포-2단계-미리-보기). Windows와 같은 GitHub Release에 올리며, 이 절의 내용은 Windows 배포에 영향을 주지 않습니다.
+결정과 근거: [D-010](00-decisions.md#d-010-macoslinux-배포-2단계). Windows와 같은 GitHub Release에 올리며, 이 절의 내용은 Windows 배포에 영향을 주지 않습니다.
 
 ### 배포물
 

@@ -3,13 +3,13 @@
 <img src="assets/icons/naran.png" alt="Naran 앱 아이콘" width="96">
 
 [![CI](https://github.com/eigger/naran/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eigger/naran/actions/workflows/ci.yml)
-[![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-0078D4)](#windows-주-지원-플랫폼)
-[![macOS preview](https://img.shields.io/badge/macOS-preview%20(universal)-555555)](#macos-미리-보기)
-[![Linux preview](https://img.shields.io/badge/Linux-preview%20(x86__64)-555555)](#linux-x86_64-미리-보기)
+[![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-0078D4)](#windows)
+[![macOS](https://img.shields.io/badge/macOS-universal-555555)](#macos)
+[![Linux](https://img.shields.io/badge/Linux-x86__64-555555)](#linux-x86_64)
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-eigger-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/eigger)
 
-Windows 11(macOS와 Linux는 미리 보기)에서 두 파일이나 폴더를 나란히 비교하는 도구입니다. 텍스트 차이를 살펴보고 양쪽을 편집하거나, 필요한 변경 블록만 복사해 저장할 수 있습니다.
+Windows 11, macOS, Linux에서 두 파일이나 폴더를 나란히 비교하는 도구입니다. 텍스트 차이를 살펴보고 양쪽을 편집하거나, 필요한 변경 블록만 복사해 저장할 수 있습니다.
 
 ## 주요 기능
 
@@ -23,11 +23,11 @@ Windows 11(macOS와 Linux는 미리 보기)에서 두 파일이나 폴더를 나
 
 [GitHub Releases](https://github.com/eigger/naran/releases)에서 내려받습니다. 앱의 **설정**에서 설치된 버전을 보고 새 정식 버전을 확인할 수 있습니다. 개발 빌드와 서명 방법은 [설치 및 배포 문서](docs/07-packaging.md)에 있습니다.
 
-### Windows (주 지원 플랫폼)
+### Windows
 
 지원 환경은 Windows 11 22H2 이상 x64입니다. x64 설치 파일(`Naran-Setup-x.y.z-x64.exe`)을 실행합니다.
 
-### macOS (미리 보기)
+### macOS
 
 Apple Silicon과 Intel 모두 쓸 수 있는 Universal `.dmg`(`Naran-X.Y.Z-macos-universal.dmg`)를 열어 Naran을 응용 프로그램 폴더로 옮깁니다. Apple 공증을 받지 않았으므로 처음 실행할 때 Gatekeeper 경고가 뜹니다. 다음 중 한 가지로 열 수 있습니다.
 
@@ -39,7 +39,7 @@ Apple Silicon과 Intel 모두 쓸 수 있는 Universal `.dmg`(`Naran-X.Y.Z-macos
 xattr -dr com.apple.quarantine /Applications/Naran.app
 ```
 
-### Linux x86_64 (미리 보기)
+### Linux x86_64
 
 Ubuntu 22.04 / Debian 12 이상을 기준으로 하며 WebKitGTK 4.1이 필요합니다.
 
@@ -61,7 +61,7 @@ sudo dnf install ./Naran-*-linux-x86_64.rpm
 WEBKIT_DISABLE_DMABUF_RENDERER=1 ./Naran-*-linux-x86_64.AppImage
 ```
 
-macOS와 Linux는 **미리 보기**입니다. 출시 전에 실제 기기에서 충분히 검증하지 못했으므로 문제가 있으면 [이슈](https://github.com/eigger/naran/issues/new/choose)로 알려 주세요. OS 버전, 배포판, 그래픽 카드 정보가 큰 도움이 됩니다. 탐색기 우클릭 같은 파일 관리자 통합은 현재 Windows 11에서만 지원합니다.
+문제가 있으면 [이슈](https://github.com/eigger/naran/issues/new/choose)로 알려 주세요. OS 버전, 배포판, 그래픽 카드 정보가 큰 도움이 됩니다. 탐색기 우클릭 같은 파일 관리자 통합은 현재 Windows 11에서만 지원합니다.
 
 ### 사용
 
@@ -112,7 +112,7 @@ npm --prefix app/ui test
 npm --prefix app/ui run build
 ```
 
-[CI](https://github.com/eigger/naran/actions/workflows/ci.yml)는 Windows, macOS, Ubuntu에서 Rust·프런트엔드 검사와 테스트를 실행합니다. 릴리스 단계에서는 서명한 Windows 설치 파일과 macOS·Linux 미리 보기 패키지를 빌드합니다. [아키텍처](docs/03-architecture.md) · [화면과 단축키](docs/04-ui-design.md) · [설치 및 배포](docs/07-packaging.md) · [로드맵](docs/08-roadmap.md)
+[CI](https://github.com/eigger/naran/actions/workflows/ci.yml)는 Windows, macOS, Ubuntu에서 Rust·프런트엔드 검사와 테스트를 실행합니다. 릴리스 단계에서는 서명한 Windows 설치 파일과 macOS·Linux 패키지를 빌드합니다. [아키텍처](docs/03-architecture.md) · [화면과 단축키](docs/04-ui-design.md) · [설치 및 배포](docs/07-packaging.md) · [로드맵](docs/08-roadmap.md)
 
 ## 라이선스
 

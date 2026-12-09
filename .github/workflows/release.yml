@@ -2,7 +2,7 @@
 #
 # Secrets live ONLY in the GitHub Environment "release" (SIGNING_PFX_BASE64, SIGNING_PFX_PASSWORD,
 # TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD). Forks do not get them.
-# Only the Windows job uses the code-signing pfx; macOS and Linux (preview, D-009) get only the
+# Only the Windows job uses the code-signing pfx; macOS and Linux (D-009) get only the
 # Tauri updater key. The single latest.json is merged and uploaded last, after all platforms succeeded.
 name: Release
 
@@ -178,7 +178,7 @@ jobs:
       - name: Install frontend dependencies
         working-directory: app/ui
         run: npm ci
-      # Preview (D-009): no Developer ID and no notarization; Tauri ad-hoc signs the bundle.
+      # D-009: no Developer ID and no notarization; Tauri ad-hoc signs the bundle.
       - name: Build universal app (.app, .dmg, updater bundle)
         working-directory: app/ui
         env:
@@ -251,9 +251,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Windows is the primary platform; macOS/Linux are a preview (D-009). Runs when verify and Windows
-  # succeeded, even if macOS/Linux failed: their fragments are then skipped with a warning, so a
-  # preview failure never blocks Windows updates.
+  # Runs only when verify and all platform jobs (Windows, macOS, Linux) succeeded (no `if:` here), so
+  # latest.json is never published for a partial release.
   latest-json:
     needs: [verify, release, macos, linux]
     runs-on: ubuntu-latest
