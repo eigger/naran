@@ -139,6 +139,9 @@ export function landSplit(mv: MergeView, setChunks: StateEffectType<readonly Chu
   mv.chunks = chunks;
   mv.a.dispatch({ effects: setChunks.of(chunks), annotations: noHistory });
   mv.b.dispatch({ effects: setChunks.of(chunks), annotations: noHistory });
+  // Without a text change MergeView does not re-measure, so spacers and the revert / copy buttons
+  // would stay keyed to the old chunk list. `reconfigure` always ends with a forced measure.
+  mv.reconfigure({});
 }
 
 /** Unified view: an empty change of the original document makes its chunk field rebuild through the wrapped update. */

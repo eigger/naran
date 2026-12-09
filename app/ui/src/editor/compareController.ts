@@ -83,6 +83,8 @@ export interface ControllerOptions {
   collapseMinLines: number;
   dark: boolean;
   showWhitespace?: boolean;
+  /** The deferred full re-diff could not be applied (copy stays disabled). */
+  onRediffFailed?(): void;
   /** A copy or accept was refused because the chunks are stale (a full re-diff is pending). */
   onStaleBlocked?(): void;
   /** Full re-diff of the current texts (Rust). Without it, the JS diff is used. */
@@ -417,8 +419,8 @@ export class CompareController {
   private async landRediff() {
     this.rediffTimer = null;
     const conf = this.diffConf;
-    if (this.dead || this.building || !this.stale || !conf) return;
-    if (this.composing()) return void this.markStale(); // IME composition in progress
+    if (this.dead || !this.stale || !conf) return;
+    if (this.building || this.composing()) return void this.markStale(); // IME composition in progress
     const docs = this.getDocs();
     const options = this.diffOptions;
     let hunks: number[] | null = null;
@@ -434,6 +436,7 @@ export class CompareController {
     if (this.mv) {
       if (!this.setChunksType) {
         console.error("[naran] cannot land the full re-diff: MergeView's chunk effect was not seen");
+        this.opts.onRediffFailed?.();
         return; // stay stale (copy stays off) rather than act on approximate chunks
       }
       landSplit(this.mv, this.setChunksType, conf);

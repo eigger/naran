@@ -56,6 +56,40 @@ describe("split view landing", () => {
   });
 });
 
+describe("split view revert buttons after landing", () => {
+  it("re-renders the buttons from the new chunk list", async () => {
+    const a = Array.from({ length: N }, (_, i) => `line ${i}`).join("\n");
+    const b = Array.from({ length: N }, (_, i) => (i === 20 ? "other 20" : `line ${i}`)).join("\n");
+    const { conf } = configFor(a, b);
+    let setter: StateEffectType<readonly Chunk[]> | null = null;
+    const watch = EditorView.updateListener.of((u) => {
+      setter ??= findSetChunks(u, mv.chunks);
+    });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const mv: MergeView = new MergeView({
+      a: { doc: a, extensions: [watch] },
+      b: { doc: b, extensions: [watch] },
+      parent: host,
+      diffConfig: conf,
+      revertControls: "a-to-b",
+      renderRevertControl: () => document.createElement("div"),
+    });
+    const frames = async () => {
+      for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(() => r(null)));
+    };
+    const buttons = () => [...host.querySelectorAll<HTMLElement>("[data-chunk]")].map((e) => e.dataset.chunk);
+    await frames();
+    mv.a.dispatch({ changes: { from: 0, insert: "abc" }, userEvent: "input.type" });
+    await frames(); // the edit's own measure pass runs before the deferred landing (as in the app)
+    landSplit(mv, setter!, conf);
+    await frames();
+    expect(mv.chunks).toHaveLength(2);
+    expect(buttons()).toEqual(["0", "1"]);
+    mv.destroy();
+  });
+});
+
 describe("unified view while chunks are stale", () => {
   const rest = Array.from({ length: N }, (_, i) => `N${i}`).join("\n");
   const orig = `L1\nOLD\n${rest}`;
