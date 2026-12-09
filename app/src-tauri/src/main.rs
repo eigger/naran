@@ -119,6 +119,8 @@ fn main() {
             commands::cancel_job,
             commands::get_settings,
             commands::set_settings,
+            updater::can_self_update,
+            updater::open_releases_page,
             updater::check_update,
             updater::download_update,
             updater::install_update,

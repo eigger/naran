@@ -15,6 +15,8 @@ const ko = {
   "update.install": "설치하고 다시 시작",
   "update.dirty": "저장하지 않은 변경 사항이 있습니다. 저장한 뒤 설치하거나 나중에 설치하세요.",
   "update.other": "다른 Naran 창을 닫은 뒤 설치하거나 나중에 설치하세요.",
+  "update.package": "이 설치본은 설치한 패키지로 업데이트합니다. 릴리스 페이지에서 새 .deb/.rpm 파일을 내려받아 설치하세요.",
+  "update.releases": "릴리스 페이지 열기",
   "update.installing": "서명된 업데이트를 다운로드하고 설치하는 중입니다…",
 
   "app.name": "Naran",
@@ -153,6 +155,8 @@ const en: Record<Key, string> = {
   "update.install": "Install and restart",
   "update.dirty": "You have unsaved changes. Save them before installing, or install later.",
   "update.other": "Close the other Naran windows before installing, or install later.",
+  "update.package": "This installation is updated through the package you installed. Download the new .deb/.rpm from the releases page.",
+  "update.releases": "Open releases page",
   "update.installing": "Downloading and installing the signed update…",
 
   "app.name": "Naran",

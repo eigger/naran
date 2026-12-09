@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::Path;
@@ -107,6 +108,48 @@ fn other_instances_running() -> bool {
     })
 }
 
+const RELEASES_URL: &str = "https://github.com/eigger/naran/releases/latest";
+const PACKAGE_UPDATE_ERROR: &str = "This installation is updated through its package";
+
+fn appimage_set(value: Option<OsString>) -> bool {
+    value.is_some_and(|v| !v.is_empty())
+}
+
+/// The updater can only replace the running binary on Linux when it is an AppImage;
+/// .deb/.rpm installs must be updated through the package.
+fn self_update_supported() -> bool {
+    if cfg!(target_os = "linux") {
+        appimage_set(std::env::var_os("APPIMAGE"))
+    } else {
+        true
+    }
+}
+
+#[tauri::command]
+pub fn can_self_update() -> bool {
+    self_update_supported()
+}
+
+#[tauri::command]
+pub fn open_releases_page() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::process::Command::new("xdg-open")
+            .arg(RELEASES_URL)
+            .status()
+            .map_err(|e| e.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("xdg-open exited with {status}"))
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err(format!("Open {RELEASES_URL} in a browser"))
+    }
+}
+
 #[tauri::command]
 pub async fn check_update(
     app: AppHandle,
@@ -135,6 +178,9 @@ pub async fn check_update(
 
 #[tauri::command]
 pub async fn download_update(state: State<'_, UpdateState>) -> Result<bool, String> {
+    if !self_update_supported() {
+        return Err(PACKAGE_UPDATE_ERROR.into());
+    }
     state.ensure_install_allowed()?;
     let mut pending = state.pending.try_lock().map_err(|e| e.to_string())?;
     let pending = pending.as_mut().ok_or("Check for an update first")?;
@@ -156,6 +202,9 @@ pub async fn download_update(state: State<'_, UpdateState>) -> Result<bool, Stri
 
 #[tauri::command]
 pub async fn install_update(state: State<'_, UpdateState>) -> Result<bool, String> {
+    if !self_update_supported() {
+        return Err(PACKAGE_UPDATE_ERROR.into());
+    }
     state.ensure_install_allowed()?;
     let pending = state.pending.try_lock().map_err(|e| e.to_string())?;
     let pending = pending.as_ref().ok_or("Check for an update first")?;
@@ -171,6 +220,13 @@ pub async fn install_update(state: State<'_, UpdateState>) -> Result<bool, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn appimage_env_must_be_non_empty() {
+        assert!(!appimage_set(None));
+        assert!(!appimage_set(Some(OsString::new())));
+        assert!(appimage_set(Some(OsString::from("/opt/Naran.AppImage"))));
+    }
 
     #[test]
     fn inaccessible_runtime_lock_disables_installation() {

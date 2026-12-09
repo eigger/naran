@@ -8,10 +8,11 @@ import styles from "./Dialogs.module.css";
 import { hasPendingEdits } from "./updateSafety";
 
 type Status = "idle" | "checking" | "available" | "current" | "error" | "installing" | "dirty" | "other";
-const useUpdate = create<{ status: Status; available: string | null; error: string }>(() => ({
+const useUpdate = create<{ status: Status; available: string | null; error: string; selfUpdate: boolean }>(() => ({
   status: "idle",
   available: null,
   error: "",
+  selfUpdate: true,
 }));
 
 export const useUpdateInProgress = () => useUpdate((state) => state.status === "installing");
@@ -21,7 +22,8 @@ export async function startUpdateCheck(manual: boolean) {
   useUpdate.setState({ status: "checking", error: "", available: null });
   try {
     const available = await invoke<string | null>("check_update");
-    useUpdate.setState({ status: available ? "available" : "current", available });
+    const selfUpdate = available ? await invoke<boolean>("can_self_update") : true;
+    useUpdate.setState({ status: available ? "available" : "current", available, selfUpdate });
   } catch (error) {
     useUpdate.setState({ status: "error", error: String(error) });
     if (!manual) console.error("Update check failed", error);
@@ -57,7 +59,7 @@ export function UpdateSettings() {
   const t = useStore((s) => s.t);
   const settings = useStore((s) => s.settings);
   const updateSettings = useStore((s) => s.updateSettings);
-  const { status, available, error } = useUpdate();
+  const { status, available, error, selfUpdate } = useUpdate();
   const [version, setVersion] = useState("");
   useEffect(() => { if (inTauri) void getVersion().then(setVersion).catch(console.error); }, []);
   return <div>
@@ -68,7 +70,11 @@ export function UpdateSettings() {
     {status === "checking" && <p role="status">{t("update.checking")}</p>}
     {status === "current" && <p role="status">{t("update.current")}</p>}
     {status === "error" && <p role="alert">{t("update.error")} {error}</p>}
-    {available && <p>{t("update.available", { version: available })} <button className="btn primary" disabled={status === "checking" || status === "installing"} onClick={() => void installUpdate()}>{t("update.install")}</button></p>}
+    {available && !selfUpdate && <>
+      <p>{t("update.available", { version: available })}</p>
+      <p>{t("update.package")} <button className="btn" onClick={() => void invoke("open_releases_page").catch((e) => useUpdate.setState({ status: "error", error: String(e) }))}>{t("update.releases")}</button></p>
+    </>}
+    {available && selfUpdate && <p>{t("update.available", { version: available })} <button className="btn primary" disabled={status === "checking" || status === "installing"} onClick={() => void installUpdate()}>{t("update.install")}</button></p>}
     {status === "dirty" && <p role="alert">{t("update.dirty")}</p>}
     {status === "other" && <p role="alert">{t("update.other")}</p>}
   </div>;

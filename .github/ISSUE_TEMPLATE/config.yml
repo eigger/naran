@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 설치·사용 안내 (Docs)
+    url: https://github.com/eigger/naran#설치
+    about: 설치 방법과 macOS·Linux 첫 실행 안내는 README를 먼저 확인해 주세요.

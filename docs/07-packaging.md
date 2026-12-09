@@ -119,6 +119,43 @@ winget 등록은 선택 사항입니다. 자체 서명 인증서로는 winget �
 - 패키지 이름과 게시자(`CN=Naran`)가 같으면 업데이트·재설치 후에도 "앱 확장" 켜짐 설정이 유지됩니다.
 - `latest.json`은 BOM 없는 UTF-8로 만듭니다.
 
+## macOS / Linux 배포 (미리 보기)
+
+결정과 근거: [D-010](00-decisions.md#d-010-macoslinux-배포-2단계-미리-보기). Windows와 같은 GitHub Release에 올리며, 이 절의 내용은 Windows 배포에 영향을 주지 않습니다.
+
+### 배포물
+
+| 플랫폼 | 파일 | 자동 업데이트 |
+|---|---|---|
+| macOS (Apple Silicon, Intel) | `Naran-X.Y.Z-macos-universal.dmg` | `Naran-X.Y.Z-macos-universal.app.tar.gz` + `.sig` |
+| Linux x86_64 | `Naran-X.Y.Z-linux-x86_64.AppImage` + `.sig` | 있음 |
+| Linux x86_64 | `Naran-X.Y.Z-linux-x86_64.deb`, `.rpm` | 없음 (앱이 안내 문구와 릴리스 페이지 링크를 보여 줌) |
+
+- Linux는 Ubuntu 22.04에서 빌드합니다. 지원 기준은 Ubuntu 22.04 / Debian 12 이상 (WebKitGTK 4.1).
+
+### latest.json 플랫폼 키
+
+`latest.json`은 Windows 작업이 성공하면 게시하며, 미리 보기 플랫폼(macOS, Linux)은 해당 작업이 성공했을 때만 포함합니다. Windows 설치 파일 이름은 `Naran-Setup-X.Y.Z-x64.exe`입니다.
+
+| 키 | 가리키는 파일 |
+|---|---|
+| `windows-x86_64` | Windows 설치 파일 (기존과 같음) |
+| `darwin-aarch64` | Universal `.app.tar.gz` |
+| `darwin-x86_64` | 같은 Universal `.app.tar.gz` |
+| `linux-x86_64` | `.AppImage` |
+
+### 서명
+
+- **Tauri 업데이트 키만** 사용합니다 (Windows와 같은 키). 업데이트 파일의 서명을 앱이 검증합니다.
+- 코드 서명 인증서는 없습니다. macOS 앱은 ad-hoc 서명이고 **공증하지 않습니다** (Apple Developer ID 없음).
+
+### 설치 안내
+
+- macOS: 처음 실행할 때 Gatekeeper가 막습니다. 앱을 우클릭(Control-클릭) 후 **열기**를 선택하거나, 시스템 설정 → 개인정보 보호 및 보안에서 **확인 없이 열기**를 누릅니다. 터미널에서는 `xattr -dr com.apple.quarantine /Applications/Naran.app`로 격리 속성을 제거합니다.
+- Linux: AppImage는 `chmod +x` 후 실행합니다. deb/rpm은 패키지 관리자로 설치하며 WebKitGTK 4.1이 의존성으로 필요합니다. NVIDIA 그래픽에서 흰 화면이 나오면 `WEBKIT_DISABLE_DMABUF_RENDERER=1`로 실행합니다.
+- 문제는 GitHub 이슈로 제보받습니다 (`.github/ISSUE_TEMPLATE/bug_report.yml`).
+- 파일 관리자 통합(우클릭 메뉴)은 아직 없으며 3단계로 결정 대기입니다.
+
 ## 코드 서명
 
 결정과 근거: [D-007](00-decisions.md#d-007-코드-서명-자체-서명-인증서)
