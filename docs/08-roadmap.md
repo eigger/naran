@@ -50,15 +50,17 @@
 
 [D-009](00-decisions.md#d-009-linuxmacos-빌드-지원-시작-1단계)에 따라 단계로 나눕니다. Windows 11이 주 플랫폼인 것은 그대로입니다.
 
-- **1단계. 빌드 이식과 CI**
-  - [ ] macOS와 Linux에서 앱이 빌드되고 실행됨 (비교 엔진, UI, CLI, 단일 인스턴스)
-  - [ ] CI가 Windows, macOS, Ubuntu 22.04에서 clippy와 테스트 실행
-- **Spike 4. WebKit 성능**
-  - [ ] WKWebView와 WebKitGTK에서 Spike 2 기준(10만 줄 약 0.2초, 스크롤 60fps) 재측정
-- **2단계. 배포** (결정 대기)
-  - [ ] macOS: 공증 또는 Homebrew cask 중 선택
-  - [ ] Linux: AppImage + deb/rpm
-  - [ ] 플랫폼별 서명과 자동 업데이트
+- **1단계. 빌드 이식과 CI** (완료, PR #17)
+  - [x] macOS와 Linux에서 앱이 빌드되고 실행됨 (비교 엔진, UI, CLI, 단일 인스턴스)
+  - [x] CI가 Windows, macOS, Ubuntu 22.04에서 clippy와 테스트 실행
+- **Spike 4(WebKit 성능 측정)는 하지 않습니다.** 결과와 상관없이 구조(Tauri + CodeMirror, Rust diff)를 바꾸지 않고, 사전 확인할 Mac·Linux 기기도 없습니다 ([D-010](00-decisions.md#d-010-macoslinux-배포-2단계)).
+- **2단계. 배포** (같은 GitHub Release)
+  - [ ] macOS: Universal `.dmg` 하나, ad-hoc 서명, 공증 안 함, `.app.tar.gz`로 자동 업데이트
+  - [ ] Linux x86_64 (Ubuntu 22.04 빌드): AppImage(자동 업데이트), `.deb`, `.rpm`(자동 업데이트 없음, 앱이 릴리스 페이지 안내)
+  - [ ] `latest.json`에 `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64` 항목 추가
+  - [ ] README 설치 안내(Gatekeeper 우회, AppImage 실행, NVIDIA 흰 화면)와 이슈 템플릿
+  - 지원 기준: Ubuntu 22.04 / Debian 12 이상 (WebKitGTK 4.1)
+  - **운영**: 출시 전 실기기 검증 없이 공개하고, 문제는 사용하면서 고칩니다. 이슈에는 OS, 배포판, GPU 정보를 받습니다.
 - **3단계. 파일 관리자 통합** (결정 대기)
   - [ ] macOS: Services / Quick Action
   - [ ] Linux: Nautilus, Dolphin
@@ -76,6 +78,6 @@
 | 서명 키 분실 | 같은 인증서로 서명 불가, 전체 사용자 재설치 필요 | 오프라인 백업 필수, Secret은 쓰기 전용임을 인지 |
 | Sparse Package 등록 실패 (인증서 신뢰 문제) | 새 우클릭 메뉴 불가 | Spike 1·3으로 조기 검증, 실패 시 기존 메뉴로 대체하고 안내 |
 | 프론트엔드 diff와 엔진 diff 결과 불일치 | 혼란스러운 결과 | 공통 fixture로 교차 테스트 |
-| WebKitGTK(Linux)와 WKWebView(macOS)에서 대용량 비교가 WebView2보다 느릴 수 있음 | 성능 목표 미달 | Spike 4에서 Spike 2 기준으로 재측정, 미달 시 렌더링 방식 재검토 |
-| macOS 공증에 개발자 계정 비용과 서명 절차가 필요 | 배포 비용 증가, 경고 창 | 2단계에서 공증과 Homebrew cask 비교 후 결정 |
-| Linux 배포판마다 WebKitGTK 등 의존성이 다름 | 일부 배포판에서 실행 실패 | 기준을 Ubuntu 22.04 / Debian 12, WebKitGTK 4.1로 고정하고 AppImage 검토 |
+| WebKitGTK(Linux)와 WKWebView(macOS)에서 대용량 비교가 WebView2보다 느릴 수 있음 | 성능 목표 미달 | Spike 4는 하지 않음(D-010). 출시 후 이슈 제보를 받아 대응 |
+| macOS 공증을 하지 않음 (Apple Developer ID 없음) | 처음 실행 때 Gatekeeper 경고 | ad-hoc 서명으로 배포하고 README에 우회 방법 안내 (D-010) |
+| Linux 배포판마다 WebKitGTK 등 의존성이 다름 | 일부 배포판에서 실행 실패 | 기준을 Ubuntu 22.04 / Debian 12, WebKitGTK 4.1로 고정하고 AppImage 제공. NVIDIA 흰 화면은 README에 환경 변수 안내 |

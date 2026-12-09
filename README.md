@@ -2,26 +2,70 @@
 
 <img src="assets/icons/naran.png" alt="Naran 앱 아이콘" width="96">
 
-[![Windows CI](https://github.com/eigger/naran/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eigger/naran/actions/workflows/ci.yml)
-[![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-0078D4)](#%EC%84%A4%EC%B9%98)
+[![CI](https://github.com/eigger/naran/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eigger/naran/actions/workflows/ci.yml)
+[![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-0078D4)](#windows)
+[![macOS](https://img.shields.io/badge/macOS-universal-555555)](#macos)
+[![Linux](https://img.shields.io/badge/Linux-x86__64-555555)](#linux-x86_64)
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-eigger-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/eigger)
 
-Windows 11에서 두 파일이나 폴더를 나란히 비교하는 도구입니다. 텍스트 차이를 살펴보고 양쪽을 편집하거나, 필요한 변경 블록만 복사해 저장할 수 있습니다.
+Windows 11, macOS, Linux에서 두 파일이나 폴더를 나란히 비교하는 도구입니다. 텍스트 차이를 살펴보고 양쪽을 편집하거나, 필요한 변경 블록만 복사해 저장할 수 있습니다.
 
 ## 주요 기능
 
 - **텍스트 비교** · 마지막으로 선택한 좌우·통합 보기 복원, 줄과 단어 단위 강조, 변경 없는 부분 접기, 차이 미니맵
 - **편집과 저장** · 변경 블록 복사, 실행 취소, 외부 수정 충돌 확인, 인코딩·줄바꿈 유지, UTF-8·UTF-16·CP949 자동 감지
 - **폴더 비교** · 크기·수정 시간 또는 실제 내용으로 판정, C#·C++·MFC 등 파일 필터 프리셋, `*.cs; *.xaml`처럼 편집 가능한 패턴, 마지막 패턴과 결과 필터 복원
-- **Windows 탐색기** · 두 항목을 선택해 비교하거나 한 항목을 왼쪽으로 지정한 후 다른 항목과 비교
+- **Windows 탐색기 (Windows 11 전용)** · 두 항목을 선택해 비교하거나 한 항목을 왼쪽으로 지정한 후 다른 항목과 비교
 - **화면 설정** · 한국어·영어, 라이트·다크·시스템 테마
 
 ## 설치
 
-지원 환경은 Windows 11 22H2 이상 x64입니다. [GitHub Releases](https://github.com/eigger/naran/releases)에서 x64 설치 파일을 내려받을 수 있습니다. 앱의 **설정**에서 설치된 버전을 보고 새 정식 버전을 확인할 수 있습니다. 개발 빌드와 서명 방법은 [설치 및 배포 문서](docs/07-packaging.md)에 있습니다.
+[GitHub Releases](https://github.com/eigger/naran/releases)에서 내려받습니다. 앱의 **설정**에서 설치된 버전을 보고 새 정식 버전을 확인할 수 있습니다. 개발 빌드와 서명 방법은 [설치 및 배포 문서](docs/07-packaging.md)에 있습니다.
 
-탐색기에서 비교할 파일 또는 폴더 두 개를 선택하고 **Naran으로 비교**를 실행합니다. Windows 버전에 따라 상황에 맞는 메뉴의 **앱 확장** 아래에 표시될 수 있습니다. 앱 안에서 경로를 입력하거나 끌어다 놓아도 됩니다.
+### Windows
+
+지원 환경은 Windows 11 22H2 이상 x64입니다. x64 설치 파일(`Naran-Setup-x.y.z-x64.exe`)을 실행합니다.
+
+### macOS
+
+Apple Silicon과 Intel 모두 쓸 수 있는 Universal `.dmg`(`Naran-X.Y.Z-macos-universal.dmg`)를 열어 Naran을 응용 프로그램 폴더로 옮깁니다. Apple 공증을 받지 않았으므로 처음 실행할 때 Gatekeeper 경고가 뜹니다. 다음 중 한 가지로 열 수 있습니다.
+
+- Naran을 우클릭(Control-클릭)하고 **열기**를 선택합니다.
+- 시스템 설정 → 개인정보 보호 및 보안에서 **확인 없이 열기**를 누릅니다.
+- 터미널에서 격리 속성을 제거합니다.
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Naran.app
+```
+
+### Linux x86_64
+
+Ubuntu 22.04 / Debian 12 이상을 기준으로 하며 WebKitGTK 4.1이 필요합니다.
+
+```bash
+# AppImage (자동 업데이트 지원)
+chmod +x Naran-*-linux-x86_64.AppImage
+./Naran-*-linux-x86_64.AppImage
+
+# Debian, Ubuntu
+sudo apt install ./Naran-*-linux-x86_64.deb
+
+# Fedora, openSUSE 등
+sudo dnf install ./Naran-*-linux-x86_64.rpm
+```
+
+`.deb`와 `.rpm`은 앱 안에서 자동 업데이트하지 않습니다. 새 버전은 릴리스 페이지에서 받아 주세요. NVIDIA 그래픽에서 창이 흰 화면으로 나오면 환경 변수를 지정해 실행합니다.
+
+```bash
+WEBKIT_DISABLE_DMABUF_RENDERER=1 ./Naran-*-linux-x86_64.AppImage
+```
+
+문제가 있으면 [이슈](https://github.com/eigger/naran/issues/new/choose)로 알려 주세요. OS 버전, 배포판, 그래픽 카드 정보가 큰 도움이 됩니다. 탐색기 우클릭 같은 파일 관리자 통합은 현재 Windows 11에서만 지원합니다.
+
+### 사용
+
+Windows 11에서는 탐색기에서 비교할 파일 또는 폴더 두 개를 선택하고 **Naran으로 비교**를 실행합니다. Windows 버전에 따라 상황에 맞는 메뉴의 **앱 확장** 아래에 표시될 수 있습니다. 앱 안에서 경로를 입력하거나 끌어다 놓아도 됩니다.
 
 Naran이 실행 중일 때 새 폴더 비교는 별도 창으로 열립니다. 파일 비교는 현재 비교에 사용한 창에 탭으로 열리며, 탐색기에서 요청한 파일은 기본 창에 열립니다.
 
@@ -44,7 +88,18 @@ naran.exe compare 'C:\before' 'C:\after'
 
 ## 개발
 
-Rust stable, Node.js 24, Visual Studio C++ 빌드 도구, Windows SDK, WebView2가 필요합니다. 저장소 루트에서 실행합니다.
+공통으로 Rust stable과 Node.js 24가 필요합니다. 저장소 루트에서 실행합니다.
+
+- Windows: Visual Studio C++ 빌드 도구, Windows SDK, WebView2
+- macOS: Xcode Command Line Tools
+- Linux: WebKitGTK 4.1 개발 패키지
+
+```bash
+sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+  librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev build-essential pkg-config
+```
+
+탐색기 우클릭 메뉴 DLL(`shell/NaranShell`)과 Sparse Package(MSIX)는 Windows에서만 빌드합니다.
 
 ```powershell
 npm --prefix app/ui ci
@@ -57,7 +112,7 @@ npm --prefix app/ui test
 npm --prefix app/ui run build
 ```
 
-[Windows CI](https://github.com/eigger/naran/actions/workflows/ci.yml)는 Rust·프런트엔드 검사와 테스트를 실행합니다. x64 설치 파일은 릴리스 단계에서 빌드하고 서명합니다. [아키텍처](docs/03-architecture.md) · [화면과 단축키](docs/04-ui-design.md) · [설치 및 배포](docs/07-packaging.md) · [로드맵](docs/08-roadmap.md)
+[CI](https://github.com/eigger/naran/actions/workflows/ci.yml)는 Windows, macOS, Ubuntu에서 Rust·프런트엔드 검사와 테스트를 실행합니다. 릴리스 단계에서는 서명한 Windows 설치 파일과 macOS·Linux 패키지를 빌드합니다. [아키텍처](docs/03-architecture.md) · [화면과 단축키](docs/04-ui-design.md) · [설치 및 배포](docs/07-packaging.md) · [로드맵](docs/08-roadmap.md)
 
 ## 라이선스
 
