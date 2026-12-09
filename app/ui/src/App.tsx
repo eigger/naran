@@ -61,6 +61,8 @@ export function App() {
     const keep = (p: Promise<() => void>) => p.then((u) => (disposed ? u() : void unlisten.push(u)));
 
     void (async () => {
+      // A reloaded webview starts numbering its watch calls again: drop the old registrations.
+      await api.clearFileWatches().catch(() => {});
       await st.loadSettings();
       if (useStore.getState().settings.autoCheckUpdates) void startUpdateCheck(false);
       // The listener must be registered BEFORE taking the queued requests: the backend queues
