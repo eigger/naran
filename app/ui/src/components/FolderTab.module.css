@@ -1,12 +1,23 @@
-.root { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); }
-.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); }
+.root { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 10px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); }
+.patternControls, .viewControls, .treeControls { display: flex; align-items: center; gap: 6px; }
+.patternControls { flex: 1 1 410px; min-width: 0; }
+.viewControls { flex: 1 1 570px; flex-wrap: wrap; min-width: 0; }
+.treeIcon { display: none; }
+.filters { display: flex; flex: none; align-items: center; gap: 4px; padding: 4px 10px; overflow-x: auto; scrollbar-width: thin; background: var(--bg-subtle); border-bottom: 1px solid var(--border); }
+.filters > :global(.btn) { flex: none; padding-inline: 7px; }
+.filters > :global(.sep) { flex: none; margin-inline: 2px; }
 .filterCount { opacity: 0.75; font-variant-numeric: tabular-nums; }
-.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.check { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
 .fileFilter { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.patterns { width: min(360px, 45vw); }
-.search { width: 200px; }
-.grow { flex: 1; }
+.patterns { flex: 1; min-width: 0; width: 160px; }
+.search { flex: 1 1 110px; min-width: 110px; max-width: 240px; }
+.results { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+@media (max-width: 620px) {
+  .treeAction { width: 28px; padding: 0; justify-content: center; }
+  .treeIcon { display: inline; font-size: 16px; }
+  .treeLabel { display: none; }
+}
 .progress { height: 3px; background: var(--bg-inset); overflow: hidden; }
 .progress[hidden] { display: none; }
 .bar { height: 100%; background: var(--accent); transition: width 0.15s; }
@@ -15,7 +26,8 @@
 .progressText { padding: 3px 12px; font-size: 12px; color: var(--fg-muted); background: var(--bg-subtle); }
 .failBanner { padding: 6px 12px; color: var(--danger); background: var(--diff-del-line); }
 .row { display: grid; grid-template-columns: minmax(220px, 1fr) 84px 124px 96px 84px 124px; align-items: center; gap: 0 8px; padding-right: 12px; }
-.head { background: var(--bg-subtle); border-bottom: 1px solid var(--border); height: 26px; padding-left: 8px; color: var(--fg-muted); font-size: 12px; }
+.head { background: var(--bg-subtle); border-bottom: 1px solid var(--border); height: 26px; color: var(--fg-muted); font-size: 12px; }
+.head > :first-child { padding-left: 8px; }
 .list { background: var(--bg-canvas); outline: none; }
 .list .row { border-bottom: 1px solid transparent; cursor: default; }
 .list .selected { background: var(--accent-subtle); }
@@ -37,7 +49,8 @@
 .pill_leftOnly { border-color: var(--danger); color: var(--danger); }
 .pill_rightOnly { border-color: var(--success); color: var(--success); }
 .pill_typeMismatch, .pill_error { border-color: var(--danger); color: var(--danger); }
-.empty { position: absolute; left: 0; right: 0; top: 40%; text-align: center; color: var(--fg-muted); pointer-events: none; }
-.status { display: flex; gap: 10px; align-items: center; height: 24px; padding: 0 12px; background: var(--bg-subtle); border-top: 1px solid var(--border); font-size: 12px; color: var(--fg-muted); }
-.path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; direction: rtl; }
+.empty { position: absolute; left: 0; right: 0; top: max(42px, 40%); text-align: center; color: var(--fg-muted); pointer-events: none; }
+.status { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; min-height: 24px; padding: 3px 12px; background: var(--bg-subtle); border-top: 1px solid var(--border); font-size: 12px; color: var(--fg-muted); }
+.summary { overflow-wrap: anywhere; min-width: 0; }
+.path { flex: 1 0 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; min-width: min(80px, 50%); direction: rtl; }
 .pending { color: var(--fg-muted); }

@@ -19,5 +19,6 @@
 .body { flex: 1; min-height: 0; display: flex; position: relative; }
 .editor { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; background: var(--bg-canvas); text-align: center; padding: 24px; word-break: break-all; }
-.status { display: flex; gap: 16px; align-items: center; height: 24px; padding: 0 12px; background: var(--bg-subtle); border-top: 1px solid var(--border); font-size: 12px; color: var(--fg-muted); }
-.grow { flex: 1; }
+.status { display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: center; min-height: 24px; padding: 3px 12px; background: var(--bg-subtle); border-top: 1px solid var(--border); font-size: 12px; color: var(--fg-muted); }
+.statusDetails, .statusMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-width: 0; overflow-wrap: anywhere; }
+.statusMeta { margin-left: auto; }

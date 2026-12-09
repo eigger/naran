@@ -8,6 +8,8 @@ export interface VirtualListHandle {
 interface Props {
   count: number;
   rowHeight: number;
+  minWidth: number;
+  header?: ReactNode;
   overscan?: number;
   className?: string;
   renderRow(index: number, style: React.CSSProperties): ReactNode;
@@ -16,18 +18,21 @@ interface Props {
 
 /** Fixed row height windowing: only rows near the viewport are in the DOM. */
 export const VirtualList = forwardRef<VirtualListHandle, Props>(function VirtualList(
-  { count, rowHeight, overscan = 8, className, renderRow, onKeyDown },
+  { count, rowHeight, minWidth, header, overscan = 8, className, renderRow, onKeyDown },
   ref,
 ) {
   const el = useRef<HTMLDivElement>(null);
+  const headerEl = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [height, setHeight] = useState(600);
 
   useEffect(() => {
     const node = el.current!;
-    const ro = new ResizeObserver(() => setHeight(node.clientHeight));
+    const updateHeight = () => setHeight(node.clientHeight - (headerEl.current?.offsetHeight ?? 0));
+    const ro = new ResizeObserver(updateHeight);
     ro.observe(node);
-    setHeight(node.clientHeight);
+    if (headerEl.current) ro.observe(headerEl.current);
+    updateHeight();
     return () => ro.disconnect();
   }, []);
 
@@ -39,8 +44,9 @@ export const VirtualList = forwardRef<VirtualListHandle, Props>(function Virtual
       const node = el.current;
       if (!node) return;
       const y = i * rowHeight;
+      const visibleHeight = node.clientHeight - (headerEl.current?.offsetHeight ?? 0);
       if (y < node.scrollTop) node.scrollTop = y;
-      else if (y + rowHeight > node.scrollTop + node.clientHeight) node.scrollTop = y + rowHeight - node.clientHeight;
+      else if (y + rowHeight > node.scrollTop + visibleHeight) node.scrollTop = y + rowHeight - visibleHeight;
     },
   }));
 
@@ -60,7 +66,10 @@ export const VirtualList = forwardRef<VirtualListHandle, Props>(function Virtual
       onScroll={(e) => setTop(e.currentTarget.scrollTop)}
       onKeyDown={onKeyDown}
     >
-      <div style={{ height: count * rowHeight, position: "relative", minWidth: 760 }}>{rows}</div>
+      <div style={{ minWidth }}>
+        {header && <div ref={headerEl} style={{ position: "sticky", top: 0, zIndex: 1 }}>{header}</div>}
+        <div style={{ height: count * rowHeight, position: "relative" }}>{rows}</div>
+      </div>
     </div>
   );
 });

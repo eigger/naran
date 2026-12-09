@@ -821,26 +821,29 @@ export function FileTab({ tab, active }: Props) {
       </div>
 
       <div className={styles.status}>
-        <span>{t("status.cursor", { line: snap.line, col: snap.col })}</span>
-        {ready && activeOptions.length > 0 && (
-          <span title={t("options.compareTitle")}>
-            {t("options.active", { list: activeOptions.map(([, label]) => t(label)).join(", ") })}
-          </span>
-        )}
-        <span>{ready ? (snap.chunkCount === 0 ? t("file.identical") : t("status.diffs", { n: snap.chunkCount })) : ""}</span>
-        {tab.mode === "unified" && ready && <span className="muted">{t("file.unifiedNote")}</span>}
-        <span className={styles.grow} />
-        {ready && syntax && langName && (
-          <span className="muted" title={ctrl?.syntaxDisabledBySize ? t("syntax.tooBig") : undefined}>
-            {ctrl?.syntaxDisabledBySize ? t("syntax.tooBig") : t("syntax.language", { name: langName })}
-          </span>
-        )}
-        {meta && !meta.left.isBinary && (
-          <span>
-            {meta.left.encoding}{meta.left.bom ? " BOM" : ""} · {lineLabel(meta.left)} ↔ {meta.right.encoding}{meta.right.bom ? " BOM" : ""} · {lineLabel(meta.right)}
-          </span>
-        )}
-        {dirtyAny && <span className={styles.dot}>● {t("status.dirty")}</span>}
+        <div className={styles.statusDetails}>
+          <span>{t("status.cursor", { line: snap.line, col: snap.col })}</span>
+          {ready && activeOptions.length > 0 && (
+            <span title={t("options.compareTitle")}>
+              {t("options.active", { list: activeOptions.map(([, label]) => t(label)).join(", ") })}
+            </span>
+          )}
+          {ready && <span>{snap.chunkCount === 0 ? t("file.identical") : t("status.diffs", { n: snap.chunkCount })}</span>}
+          {tab.mode === "unified" && ready && <span className="muted">{t("file.unifiedNote")}</span>}
+        </div>
+        <div className={styles.statusMeta}>
+          {ready && syntax && langName && (
+            <span className="muted" title={ctrl?.syntaxDisabledBySize ? t("syntax.tooBig") : undefined}>
+              {ctrl?.syntaxDisabledBySize ? t("syntax.tooBig") : t("syntax.language", { name: langName })}
+            </span>
+          )}
+          {meta && !meta.left.isBinary && (
+            <span>
+              {meta.left.encoding}{meta.left.bom ? " BOM" : ""} · {lineLabel(meta.left)} ↔ {meta.right.encoding}{meta.right.bom ? " BOM" : ""} · {lineLabel(meta.right)}
+            </span>
+          )}
+          {dirtyAny && <span className={styles.dot}>● {t("status.dirty")}</span>}
+        </div>
       </div>
     </div>
   );
