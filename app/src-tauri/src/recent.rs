@@ -5,20 +5,15 @@
 //! `recent.json.bak` before the next save overwrites it.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use naran_core::Error;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::settings::data_dir;
+use crate::settings::{data_dir, lock_beside};
 
 pub const MAX_ENTRIES: usize = 20;
-
-/// Serializes read-modify-write cycles inside this process. Two windows (folder compare windows
-/// are separate processes) can still race; the loser's entry is simply not recorded.
-static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -132,7 +127,10 @@ fn save_to(path: &Path, list: &[RecentEntry]) -> Result<(), Error> {
 }
 
 fn modify(path: &Path, f: impl FnOnce(Vec<RecentEntry>) -> Vec<RecentEntry>) -> Result<(), Error> {
-    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // Folder comparisons run in separate processes, so serialize through a lock file. History is
+    // best effort: if the lock cannot be taken within the bounded wait, still write (the atomic
+    // replace keeps the file valid) rather than fail or block opening a comparison.
+    let _lock = lock_beside(path, "recent.lock").ok();
     let list = f(load_from(path));
     save_to(path, &list)
 }
@@ -250,6 +248,25 @@ mod tests {
         assert_eq!(list[1].kind, RecentKind::Folder);
         modify(&path, |_| Vec::new()).unwrap();
         assert!(load_from(&path).is_empty());
+    }
+
+    #[test]
+    fn concurrent_records_keep_every_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recent.json");
+        std::thread::scope(|scope| {
+            for t in 0..4u64 {
+                let path = &path;
+                scope.spawn(move || {
+                    for i in 0..3u64 {
+                        let name = format!("l{t}-{i}");
+                        record_at(path, RecentKind::File, name, "r".into(), t * 10 + i + 1)
+                            .unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(load_from(&path).len(), 12);
     }
 
     #[test]

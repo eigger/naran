@@ -291,9 +291,15 @@ fn update_at(path: &Path, patch: Map<String, Value>) -> Result<Settings, Error> 
 }
 
 fn lock_settings(path: &Path) -> Result<std::fs::File, Error> {
+    lock_beside(path, "settings.lock")
+}
+
+/// Takes an exclusive cross-process lock on `lock_name`, a file next to `path` (waits up to 2 s).
+/// The lock is released when the returned file is dropped.
+pub fn lock_beside(path: &Path, lock_name: &str) -> Result<std::fs::File, Error> {
     use std::time::{Duration, Instant};
 
-    let lock_path = path.with_file_name("settings.lock");
+    let lock_path = path.with_file_name(lock_name);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|source| Error::Io {
             path: dir.to_path_buf(),
