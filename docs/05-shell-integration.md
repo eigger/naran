@@ -116,6 +116,36 @@ CLSID는 구현 단계에서 생성해 고정하고, 이후에는 절대 바꾸�
 - 포터블 ZIP은 Sparse Package를 등록하지 않으므로 새 메뉴에 나오지 않습니다.
 - 설정에서 "기존 메뉴에 등록" 버튼을 제공해 `HKCU\Software\Classes\*\shell\Naran`에 등록합니다 (관리자 권한 불필요, "추가 옵션 표시" 안에만 표시).
 
+## macOS: Finder 빠른 동작
+
+[D-011](00-decisions.md#d-011-macos-finder-통합-빠른-동작)에 따라 Automator **빠른 동작(Quick Action)**으로 통합합니다. 위의 Windows 구성(Sparse Package, `IExplorerCommand`)과는 무관합니다.
+
+### 메뉴
+
+- 우클릭 → **빠른 동작** → **Naran으로 비교** (영어: **Compare with Naran**). 첫 메뉴에는 나오지 않습니다.
+- 빠른 동작의 이름은 고정이라 Windows의 `IExplorerCommand`처럼 상황에 따라 바꿀 수 없습니다. 항목은 하나뿐입니다.
+
+### 동작 규칙
+
+| 선택 | 동작 |
+|---|---|
+| 같은 종류(파일끼리 또는 폴더끼리) 2개 | 바로 비교 |
+| 1개 | 왼쪽으로 기억하고 알림 표시. 같은 종류의 다른 항목에서 다시 실행하면 비교 |
+| 종류가 다른 2개 | 비교하지 않음 |
+
+- 상태는 `~/Library/Application Support/Naran/finder-left.json`에 저장합니다. 24시간이 지나면 만료되고, 비교하면 지웁니다 (Windows와 같은 규칙).
+- 워크플로는 `<Naran 실행 파일> --finder <경로...>`를 실행합니다. 실행 파일 경로는 설치할 때 기록합니다.
+
+### 설치와 제거
+
+- 앱의 **설정 → Finder 통합**에서 설치하고 제거합니다. 설치하면 `~/Library/Services`에 워크플로를 만듭니다. 관리자 권한은 필요 없습니다.
+- 앱을 다른 위치로 옮기면 경로가 어긋나므로 다시 설치합니다.
+
+### 메뉴가 보이지 않을 때
+
+- 시스템 설정 → 개인정보 보호 및 보안 → 확장 프로그램 → Finder에서 Naran 항목을 켭니다.
+- 또는 시스템 설정 → 키보드 → 키보드 단축키 → 서비스에서 켭니다.
+
 ## 참고 자료
 
 - Microsoft Docs: *Integrate a packaged desktop app with File Explorer*

@@ -16,7 +16,7 @@ Windows 11, macOS, Linux에서 두 파일이나 폴더를 나란히 비교하는
 - **텍스트 비교** · 마지막으로 선택한 좌우·통합 보기 복원, 줄과 단어 단위 강조, 변경 없는 부분 접기, 차이 미니맵
 - **편집과 저장** · 변경 블록 복사, 실행 취소, 외부 수정 충돌 확인, 인코딩·줄바꿈 유지, UTF-8·UTF-16·CP949 자동 감지
 - **폴더 비교** · 크기·수정 시간 또는 실제 내용으로 판정, C#·C++·MFC 등 파일 필터 프리셋, `*.cs; *.xaml`처럼 편집 가능한 패턴, 마지막 패턴과 결과 필터 복원
-- **Windows 탐색기 (Windows 11 전용)** · 두 항목을 선택해 비교하거나 한 항목을 왼쪽으로 지정한 후 다른 항목과 비교
+- **파일 관리자 통합 (Windows 탐색기, macOS Finder)** · 두 항목을 선택해 비교하거나 한 항목을 왼쪽으로 지정한 후 다른 항목과 비교
 - **화면 설정** · 한국어·영어, 라이트·다크·시스템 테마
 
 ## 설치
@@ -38,6 +38,8 @@ Apple Silicon과 Intel 모두 쓸 수 있는 Universal `.dmg`(`Naran-X.Y.Z-macos
 ```bash
 xattr -dr com.apple.quarantine /Applications/Naran.app
 ```
+
+Finder 우클릭 메뉴는 Naran의 **설정 → Finder 통합**에서 설치합니다. 설치하면 우클릭 → **빠른 동작** 아래에 **Naran으로 비교**가 생깁니다. 보이지 않으면 시스템 설정 → 개인정보 보호 및 보안 → 확장 프로그램 → Finder에서 켭니다.
 
 ### Linux x86_64
 
@@ -61,11 +63,11 @@ sudo dnf install ./Naran-*-linux-x86_64.rpm
 WEBKIT_DISABLE_DMABUF_RENDERER=1 ./Naran-*-linux-x86_64.AppImage
 ```
 
-문제가 있으면 [이슈](https://github.com/eigger/naran/issues/new/choose)로 알려 주세요. OS 버전, 배포판, 그래픽 카드 정보가 큰 도움이 됩니다. 탐색기 우클릭 같은 파일 관리자 통합은 현재 Windows 11에서만 지원합니다.
+문제가 있으면 [이슈](https://github.com/eigger/naran/issues/new/choose)로 알려 주세요. OS 버전, 배포판, 그래픽 카드 정보가 큰 도움이 됩니다. 파일 관리자 통합은 Windows 탐색기와 macOS Finder(빠른 동작)에서 지원하고, Linux는 아직 없습니다.
 
 ### 사용
 
-Windows 11에서는 탐색기에서 비교할 파일 또는 폴더 두 개를 선택하고 **Naran으로 비교**를 실행합니다. Windows 버전에 따라 상황에 맞는 메뉴의 **앱 확장** 아래에 표시될 수 있습니다. 앱 안에서 경로를 입력하거나 끌어다 놓아도 됩니다.
+Windows 11에서는 탐색기에서 비교할 파일 또는 폴더 두 개를 선택하고 **Naran으로 비교**를 실행합니다. Windows 버전에 따라 상황에 맞는 메뉴의 **앱 확장** 아래에 표시될 수 있습니다. macOS에서는 Finder에서 우클릭 → **빠른 동작** → **Naran으로 비교**를 실행합니다. 앱 안에서 경로를 입력하거나 끌어다 놓아도 됩니다.
 
 Naran이 실행 중일 때 새 폴더 비교는 별도 창으로 열립니다. 파일 비교는 현재 비교에 사용한 창에 탭으로 열리며, 탐색기에서 요청한 파일은 기본 창에 열립니다.
 

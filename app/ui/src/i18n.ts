@@ -4,6 +4,14 @@ import { formatShortcuts } from "./platform";
 export type Lang = "ko" | "en";
 
 const ko = {
+  "finder.title": "Finder 통합",
+  "finder.installed": "Finder 빠른 동작이 설치되어 있습니다.",
+  "finder.notInstalled": "Finder 빠른 동작이 설치되어 있지 않습니다.",
+  "finder.install": "빠른 동작 설치",
+  "finder.reinstall": "다시 설치",
+  "finder.remove": "제거",
+  "finder.error": "Finder 빠른 동작을 변경하지 못했습니다.",
+  "finder.hint": "Finder에서 항목을 우클릭 → 빠른 동작 → Naran으로 비교. 1개를 고르면 왼쪽으로 기억하고, 다른 항목에서 다시 실행하면 비교합니다. 메뉴가 보이지 않으면 시스템 설정 → 개인정보 보호 및 보안 → 확장 프로그램 → Finder(또는 키보드 → 키보드 단축키 → 서비스)에서 켜세요.",
   "update.title": "업데이트",
   "update.installed": "설치된 버전",
   "update.auto": "시작할 때 업데이트 자동 확인",
@@ -144,6 +152,14 @@ const ko = {
 export type Key = keyof typeof ko;
 
 const en: Record<Key, string> = {
+  "finder.title": "Finder integration",
+  "finder.installed": "The Finder Quick Action is installed.",
+  "finder.notInstalled": "The Finder Quick Action is not installed.",
+  "finder.install": "Install Quick Action",
+  "finder.reinstall": "Reinstall",
+  "finder.remove": "Remove",
+  "finder.error": "Could not change the Finder Quick Action.",
+  "finder.hint": "In Finder, right-click an item → Quick Actions → Compare with Naran. Picking one item remembers it as the left side; run the action on another item to compare. If the menu does not show up, turn it on in System Settings → Privacy & Security → Extensions → Finder (or Keyboard → Keyboard Shortcuts → Services).",
   "update.title": "Updates",
   "update.installed": "Installed version",
   "update.auto": "Automatically check for updates on startup",
