@@ -42,6 +42,11 @@ export function isDirtyFileTab(tab: Tab): boolean {
   return tab.kind === "file" && (fileTabHandles.get(tab.id)?.isDirty() ?? tab.dirty);
 }
 
+/** Keep the last remaining start screen tab in place so closing never flickers or exits the window. */
+export function canCloseTab(tabs: readonly Tab[], tab: Tab): boolean {
+  return !(tabs.length === 1 && tab.kind === "welcome");
+}
+
 export function anySaving(): boolean {
   if (savingAll) return true;
   for (const handle of fileTabHandles.values()) {
@@ -219,6 +224,7 @@ export const useStore = create<State>((set, get) => ({
     if (get().dialog || savingAll || fileTabHandles.get(id)?.isSaving()) return false;
     const tab = get().tabs.find((t) => t.id === id);
     if (!tab) return true;
+    if (!canCloseTab(get().tabs, tab)) return false;
     if (isDirtyFileTab(tab)) {
       const choice = await get().askDirty({
         body: get().t("dirty.tabBody", { name: tabTitle(tab, get().t) }),
@@ -236,11 +242,14 @@ export const useStore = create<State>((set, get) => ({
     set((s) => {
       const idx = s.tabs.findIndex((t) => t.id === id);
       const tabs = s.tabs.filter((t) => t.id !== id);
+      if (tabs.length === 0) {
+        const welcome: Tab = { id: nextId(), kind: "welcome", left: "", right: "" };
+        return { tabs: [welcome], activeId: welcome.id };
+      }
       let activeId = s.activeId;
       if (activeId === id) activeId = tabs[Math.min(idx, tabs.length - 1)]?.id ?? "";
       return { tabs, activeId };
     });
-    if (get().tabs.length === 0) get().newTab();
     return true;
   },
 

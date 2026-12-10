@@ -93,6 +93,37 @@ describe("save and close", () => {
 
     await expect(useStore.getState().saveAll()).resolves.toBe(false);
   });
+
+  it("keeps a sole welcome tab open without recreating it when closed", async () => {
+    const welcome: Tab = { id: "only-welcome", kind: "welcome", left: "a", right: "b" };
+    useStore.setState({ tabs: [welcome], activeId: welcome.id });
+
+    await expect(useStore.getState().closeTab(welcome.id)).resolves.toBe(false);
+    expect(useStore.getState().tabs).toEqual([welcome]);
+    expect(useStore.getState().tabs[0]).toBe(welcome);
+    expect(useStore.getState().activeId).toBe(welcome.id);
+  });
+
+  it("closes a welcome tab when another tab exists", async () => {
+    const first: Tab = { id: "w1", kind: "welcome", left: "", right: "" };
+    const second: Tab = { id: "w2", kind: "welcome", left: "", right: "" };
+    useStore.setState({ tabs: [first, second], activeId: first.id });
+
+    await expect(useStore.getState().closeTab(first.id)).resolves.toBe(true);
+    expect(useStore.getState().tabs).toEqual([second]);
+    expect(useStore.getState().activeId).toBe(second.id);
+  });
+
+  it("replaces a sole clean file tab with a fresh welcome tab on close", async () => {
+    const cleanFile: Tab = { id: "only-file", kind: "file", left: "a", right: "b", dirty: false, mode: "split", options: NO_DIFF_OPTIONS };
+    useStore.setState({ tabs: [cleanFile], activeId: cleanFile.id });
+
+    await expect(useStore.getState().closeTab(cleanFile.id)).resolves.toBe(true);
+    const tabs = useStore.getState().tabs;
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0].kind).toBe("welcome");
+    expect(useStore.getState().activeId).toBe(tabs[0].id);
+  });
 });
 
 describe("syntax highlighting setting", () => {
