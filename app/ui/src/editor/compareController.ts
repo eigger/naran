@@ -16,6 +16,7 @@ import {
   type Extension,
 } from "@codemirror/state";
 import {
+  BlockType,
   Decoration,
   EditorView,
   WidgetType,
@@ -54,10 +55,12 @@ import { diffConfigFor, findSetChunks, landSplit, landUnified, staleGuard, type 
 import { blankPads, needsAlign, type Pad } from "./alignment";
 import { NO_DIFF_OPTIONS, type DiffOptions } from "./diffOptions";
 import { chunkKind, currentDiffGutter, selectDiff, setSplitRows, splitChunkKind, splitDiffColors, type ChunkKind } from "./diffColors";
-import { liveLineHunks, splitRows } from "./splitRows";
+import { lineIndex, liveLineHunks, splitRows } from "./splitRows";
+import { rowCopySpecs, type LineSide, type RowCopyDir } from "./rowApply";
+import { unifiedRows } from "./unifiedRows";
 
 export type Mode = "split" | "unified";
-export type CopyDir = "ltr" | "rtl";
+export type CopyDir = RowCopyDir;
 
 export interface CompareSnapshot {
   dirtyLeft: boolean;
@@ -202,7 +205,12 @@ export class CompareController {
   private diffOptions: DiffOptions = NO_DIFF_OPTIONS;
   private alignQueued = false;
   private padKey = "";
-  private knownSplitHunks: { left: Text; right: Text; hunks: ArrayLike<number> } | null = null;
+  private knownHunks: { left: Text; right: Text; hunks: ArrayLike<number> } | null = null;
+  private rowLayout: {
+    left: Text; right: Text; chunks: readonly Chunk[]; hunks: ArrayLike<number>; rows: ReturnType<typeof splitRows>;
+  } | null = null;
+  private indicator: HTMLElement | null = null;
+  private selectedRow: { view: EditorView; side: LineSide; line: number } | null = null;
   private dead = false;
   private locked = false;
   private dirtyLeft = false;
@@ -260,9 +268,8 @@ export class CompareController {
         renderRevertControl: () => this.renderChunkControls(),
       });
       this.lastFocused = this.mv.b;
-      this.knownSplitHunks = { left: this.mv.a.state.doc, right: this.mv.b.state.doc, hunks };
+      this.mountRowIndicator(this.mv);
     } else {
-      this.knownSplitHunks = null;
       this.uv = new EditorView({
         parent: this.parent,
         state: EditorState.create({
@@ -281,11 +288,16 @@ export class CompareController {
               return out;
             }),
             this.unified.of(this.unifiedExtension(Text.of(left.split("\n")), collapse)),
+            unifiedRows({
+              apply: (side, from, to, dir) => this.copyRows(side, from, to, dir),
+              canApply: () => !this.locked && !this.stale,
+            }),
           ],
         }),
       });
       this.lastFocused = this.uv;
     }
+    this.knownHunks = { ...this.getDocs(), hunks };
     this.building = false;
     this.current = -1;
     // The baseline shares structure with the live documents (cheap eq()), not a re-split copy.
@@ -313,11 +325,7 @@ export class CompareController {
     if (!mv || this.dead || this.building) return;
     const left = mv.a.state.doc;
     const right = mv.b.state.doc;
-    const known = this.knownSplitHunks;
-    const hunks = known?.left === left && known.right === right && hunksValid(left.lines, right.lines, known.hunks)
-      ? known.hunks
-      : liveLineHunks(left, right, mv.chunks, this.diffOptions);
-    const rows = splitRows(left, right, hunks, this.diffOptions);
+    const { rows, hunks } = this.alignedRows(left, right, mv.chunks);
     let pads: { a: Pad[]; b: Pad[] } = { a: [], b: [] };
     if (this.diffOptions.ignoreBlankLines) {
       pads = blankPads(left.toString().split("\n"), right.toString().split("\n"), hunks);
@@ -325,11 +333,23 @@ export class CompareController {
     const heights: [number, number] = [mv.a.defaultLineHeight, mv.b.defaultLineHeight];
     this.alignChunks = mv.chunks;
     this.alignHeight = heights;
-    const key = JSON.stringify([rows, pads, heights, mv.a.state.phrase("No content on the left")]);
+    const key = JSON.stringify([rows.left, rows.right, pads, heights, mv.a.state.phrase("No content on the left")]);
     if (key === this.padKey) return;
     this.padKey = key;
-    mv.a.dispatch({ effects: [setPads.of(padDecorations(left, pads.a, heights[0])), setSplitRows.of({ rows: rows[0], lineHeight: heights[0] })] });
-    mv.b.dispatch({ effects: [setPads.of(padDecorations(right, pads.b, heights[1])), setSplitRows.of({ rows: rows[1], lineHeight: heights[1] })] });
+    mv.a.dispatch({ effects: [setPads.of(padDecorations(left, pads.a, heights[0])), setSplitRows.of({ rows: rows.left, lineHeight: heights[0] })] });
+    mv.b.dispatch({ effects: [setPads.of(padDecorations(right, pads.b, heights[1])), setSplitRows.of({ rows: rows.right, lineHeight: heights[1] })] });
+    this.measureRowIndicator();
+  }
+
+  private alignedRows(left: Text, right: Text, chunks: readonly Chunk[]) {
+    const cached = this.rowLayout;
+    if (cached?.left === left && cached.right === right && cached.chunks === chunks) return cached;
+    const known = this.knownHunks;
+    const hunks = known?.left === left && known.right === right && hunksValid(left.lines, right.lines, known.hunks)
+      ? known.hunks
+      : liveLineHunks(left, right, chunks, this.diffOptions);
+    const rows = splitRows(left, right, hunks, this.diffOptions);
+    return this.rowLayout = { left, right, chunks, hunks, rows };
   }
 
   private unifiedExtension(original: Text, collapse: { margin: number; minSize: number }): Extension {
@@ -357,12 +377,19 @@ export class CompareController {
       this.whitespace.of(this.opts.showWhitespace ? highlightWhitespace() : []),
       (side === "a" ? this.languageA : this.languageB).of(this.syntaxExtension(side)),
       this.phrases.of(EditorState.phrases.of(this.opts.phrases)),
-      this.mode === "split" ? splitDiffColors() : [],
+      this.mode === "split" ? [splitDiffColors(), EditorView.domEventHandlers({
+        click: (event, view) => this.selectSplitRow(event, view, side),
+      })] : [],
       padField,
       staleGuard(() => this.stale, () => this.notifyStaleBlocked()),
       EditorView.updateListener.of((u) => {
         if (this.building) return;
         if (this.mv && u.docChanged) this.padKey = "";
+        if (this.selectedRow && (u.docChanged || getChunks(u.startState)?.chunks !== getChunks(u.state)?.chunks)) {
+          this.hideRowIndicator();
+        } else if (this.selectedRow && (u.geometryChanged || u.viewportChanged)) {
+          this.measureRowIndicator();
+        }
         // Padding-only transactions must not trigger another alignment pass.
         if (!u.docChanged && u.transactions.length > 0 && u.transactions.every((tr) =>
           tr.effects.length > 0 && tr.effects.every((e) => e.is(setPads) || e.is(setSplitRows)))) return;
@@ -395,6 +422,8 @@ export class CompareController {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = label;
+      const phrase = dir === "ltr" ? "Apply block to the right" : "Apply block to the left";
+      b.title = this.opts.phrases[phrase] ?? phrase;
       b.tabIndex = -1;
       b.addEventListener("mousedown", (e) => {
         e.preventDefault();
@@ -407,10 +436,84 @@ export class CompareController {
     return wrap;
   }
 
+  private mountRowIndicator(mv: MergeView) {
+    const gutter = mv.dom.querySelector(".cm-merge-revert");
+    if (!gutter?.parentElement) return;
+    const indicator = gutter.ownerDocument.createElement("div");
+    indicator.className = "nr-row-ctl";
+    indicator.hidden = true;
+    for (const dir of ["ltr", "rtl"] as const) {
+      const button = gutter.ownerDocument.createElement("button");
+      button.type = "button";
+      button.textContent = dir === "ltr" ? "→" : "←";
+      button.addEventListener("click", () => {
+        const row = this.selectedRow;
+        if (row) this.copyRows(row.side, row.line, row.line + 1, dir);
+      });
+      indicator.append(button);
+    }
+    // MergeView manages every child of its revert gutter. Keep the row controls alongside it.
+    gutter.parentElement.append(indicator);
+    this.indicator = indicator;
+  }
+
+  private selectSplitRow(event: MouseEvent, view: EditorView, side: LineSide) {
+    if (!this.mv || !this.indicator || this.locked || this.stale || event.button !== 0) return false;
+    const target = event.target instanceof Element ? event.target : null;
+    const node = target?.closest(".cm-line");
+    if (!node || !view.contentDOM.contains(node)) {
+      this.hideRowIndicator();
+      return false;
+    }
+    const line = lineIndex(view.state.doc, view.posAtDOM(node));
+    const { left, right } = this.getDocs();
+    const { rows: layout } = this.alignedRows(left, right, this.mv.chunks);
+    const changed = (side === "a" ? layout.left : layout.right).lines;
+    if (!changed.some(([from, to]) => from <= line && line < to)) {
+      this.hideRowIndicator();
+      return false;
+    }
+    this.selectedRow = { view, side, line };
+    const [rightButton, leftButton] = Array.from(this.indicator.querySelectorAll("button"));
+    rightButton.title = view.state.phrase("Apply this line to the right");
+    leftButton.title = view.state.phrase("Apply this line to the left");
+    rightButton.setAttribute("aria-label", rightButton.title);
+    leftButton.setAttribute("aria-label", leftButton.title);
+    this.indicator.hidden = false;
+    this.measureRowIndicator();
+    return false;
+  }
+
+  private hideRowIndicator() {
+    this.selectedRow = null;
+    if (this.indicator) this.indicator.hidden = true;
+  }
+
+  private measureRowIndicator() {
+    const row = this.selectedRow;
+    const indicator = this.indicator;
+    if (!row || !indicator) return;
+    const { view, line } = row;
+    view.requestMeasure({
+      key: indicator,
+      read: () => {
+        if (this.selectedRow !== row || !indicator.parentElement) return null;
+        const pos = view.state.doc.line(line + 1).from;
+        const block = view.lineBlockAt(pos);
+        const textBlock = Array.isArray(block.type) ? block.type.find(part => part.type === BlockType.Text) : block;
+        return view.documentTop + (textBlock ?? block).top - indicator.parentElement.getBoundingClientRect().top;
+      },
+      write: (top) => {
+        if (top !== null && this.selectedRow === row) indicator.style.top = top + "px";
+      },
+    });
+  }
+
   // --- Deferred full re-diff (big files, options that change line lengths) ------------------------
 
   private markStale() {
     this.stale = true;
+    this.hideRowIndicator();
     if (this.rediffTimer) clearTimeout(this.rediffTimer);
     this.rediffTimer = setTimeout(() => void this.landRediff(), 250);
   }
@@ -453,8 +556,8 @@ export class CompareController {
     const now = this.getDocs();
     if (!now.left.eq(docs.left) || !now.right.eq(docs.right) || this.composing()) return void this.markStale();
     if (hunks) conf.override = makeOverride(docs.left.toString(), docs.right.toString(), hunks, options);
+    if (hunks) this.knownHunks = { ...docs, hunks };
     if (this.mv) {
-      if (hunks) this.knownSplitHunks = { ...docs, hunks };
       if (!this.setChunksType) {
         console.error("[naran] cannot land the full re-diff: MergeView's chunk effect was not seen");
         this.opts.onRediffFailed?.();
@@ -470,6 +573,10 @@ export class CompareController {
   }
 
   private teardown() {
+    this.hideRowIndicator();
+    this.indicator = null;
+    this.rowLayout = null;
+    this.knownHunks = null;
     this.mv?.destroy();
     this.uv?.destroy();
     this.mv = null;
@@ -486,6 +593,7 @@ export class CompareController {
   /** Blocks typing while an async re-diff/reload is in flight so no keystroke is lost. */
   setLocked(locked: boolean) {
     this.locked = locked;
+    if (locked) this.hideRowIndicator();
     for (const v of this.views()) v.dispatch({ effects: this.lock.reconfigure(lockExtension(locked)) });
   }
 
@@ -780,6 +888,33 @@ export class CompareController {
       const pos = Math.min(c.fromB, this.uv.state.doc.length);
       if (dir === "ltr") rejectChunk(this.uv, pos);
       else acceptChunk(this.uv, pos);
+    }
+  }
+
+  private copyRows(side: LineSide, from: number, to: number, dir: CopyDir) {
+    if (this.stale) return void this.notifyStaleBlocked();
+    if (this.locked) return;
+    const { left, right } = this.getDocs();
+    const chunks = this.chunks();
+    const { rows: { aligned } } = this.alignedRows(left, right, chunks);
+    const specs = rowCopySpecs(aligned, left, right, side, from, to, dir);
+    if (!specs.length) return;
+    this.hideRowIndicator();
+    if (this.mv) {
+      const dst = dir === "ltr" ? this.mv.b : this.mv.a;
+      dst.dispatch({ changes: specs, userEvent: "revert" });
+      this.lastFocused = dst;
+      dst.focus();
+    } else if (this.uv) {
+      if (dir === "ltr") {
+        this.uv.dispatch({ changes: specs, userEvent: "revert" });
+      } else {
+        const changes = ChangeSet.of(specs, left.length);
+        this.uv.dispatch({
+          effects: updateOriginalDoc.of({ doc: changes.apply(left), changes }),
+          userEvent: "accept",
+        });
+      }
     }
   }
 

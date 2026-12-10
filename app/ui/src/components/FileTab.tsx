@@ -32,6 +32,12 @@ function editorPhrases(lang: Lang): Record<string, string> {
       "$ more lines": "$줄 더 보기",
       "No content on the left": "왼쪽에 내용 없음",
       "No content on the right": "오른쪽에 내용 없음",
+      "Apply block to the right": "블록 전체를 오른쪽에 적용",
+      "Apply block to the left": "블록 전체를 왼쪽에 적용",
+      "Apply this line to the right": "이 줄을 오른쪽에 적용",
+      "Apply this line to the left": "이 줄을 왼쪽에 적용",
+      "Apply selected lines to the right ($)": "선택한 $줄을 오른쪽에 적용",
+      "Apply selected lines to the left ($)": "선택한 $줄을 왼쪽에 적용",
     }),
     // CodeMirror's Accept copies from the right document; Reject copies from the left.
     Accept: translate(lang, "file.copyLeft"),
