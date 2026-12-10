@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { IconChevronDown } from "./Icons";
 import styles from "./OptionsMenu.module.css";
 
 export interface OptionItem {
@@ -86,7 +87,7 @@ export function OptionsMenu({ label, title, items, disabled, badge = 0, badgeSuf
       >
         {label}
         {badge > 0 && <span className={styles.badge} aria-hidden="true">{badge}</span>}
-        <span aria-hidden="true">▾</span>
+        <IconChevronDown size={12} />
       </button>
       {open && (
         <div ref={panel} id={panelId} className={styles.panel} role="group" aria-label={label}>

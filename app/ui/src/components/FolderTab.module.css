@@ -15,7 +15,7 @@
 .results { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
 @media (max-width: 620px) {
   .treeAction { width: 28px; padding: 0; justify-content: center; }
-  .treeIcon { display: inline; font-size: 16px; }
+  .treeIcon { display: inline-flex; align-items: center; justify-content: center; }
   .treeLabel { display: none; }
 }
 .progress { height: 3px; background: var(--bg-inset); overflow: hidden; }
@@ -37,8 +37,8 @@
 .typeMismatch, .error { background: var(--diff-mod-line); }
 .same { color: var(--fg-muted); }
 .name { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.twisty { width: 16px; height: 16px; flex: none; border: none; background: none; padding: 0; color: var(--fg-muted); cursor: pointer; line-height: 1; }
-.icon { opacity: 0.55; }
+.twisty { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; border: none; background: none; padding: 0; color: var(--fg-muted); cursor: pointer; }
+.icon { display: inline-flex; align-items: center; flex: none; opacity: 0.65; }
 .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge { margin-left: 6px; padding: 0 6px; border-radius: 10px; border: 1px solid var(--diff-mod-mark); background: var(--bg-canvas); color: var(--diff-mod-fg); font-size: 11px; white-space: nowrap; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }

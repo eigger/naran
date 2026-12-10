@@ -9,6 +9,16 @@ import { recompareHandles, useStore, type Tab } from "../store";
 import { errorMessage, formatDate, formatSize, joinPath } from "../util";
 import { useUpdateInProgress } from "./UpdateSettings";
 import { VirtualList, type VirtualListHandle } from "./VirtualList";
+import {
+  IconArrowDown,
+  IconArrowUp,
+  IconChevronDown,
+  IconChevronRight,
+  IconCollapseAll,
+  IconExpandAll,
+  IconFile,
+  IconFolder,
+} from "./Icons";
 import styles from "./FolderTab.module.css";
 
 type Props = { tab: Extract<Tab, { kind: "folder" }> };
@@ -275,8 +285,8 @@ export function FolderTab({ tab }: Props) {
         </div>
         <div className={styles.viewControls}>
           <input ref={searchRef} className={`input ${styles.search}`} aria-label={searchLabel} title={formatShortcuts(`${searchLabel} (Ctrl+F)`)} placeholder={searchLabel} value={query} onChange={(e) => setQuery(e.target.value)} />
-          <button className="btn icon" onClick={() => moveDifference(-1)} aria-label={t("toolbar.prev")} title={t("toolbar.prev")}>↑</button>
-          <button className="btn icon" onClick={() => moveDifference(1)} aria-label={t("toolbar.next")} title={t("toolbar.next")}>↓</button>
+          <button className="btn icon" onClick={() => moveDifference(-1)} aria-label={t("toolbar.prev")} title={t("toolbar.prev")}><IconArrowUp size={14} /></button>
+          <button className="btn icon" onClick={() => moveDifference(1)} aria-label={t("toolbar.next")} title={t("toolbar.next")}><IconArrowDown size={14} /></button>
           <label className={styles.check} title={t("folder.verifyContents.tip")}>
             <input type="checkbox" checked={compareContents} onChange={(e) => toggleContents(e.target.checked)} />
             {t("folder.verifyContents")}
@@ -293,11 +303,11 @@ export function FolderTab({ tab }: Props) {
             <div className={styles.treeControls}>
               <button className={`btn ${styles.treeAction}`} onClick={() => setCollapsed(new Set())} aria-label={t("folder.expandAll")} title={t("folder.expandAll")}>
                 <span className={styles.treeLabel}>{t("folder.expandAll")}</span>
-                <span className={styles.treeIcon} aria-hidden="true">⊞</span>
+                <span className={styles.treeIcon} aria-hidden="true"><IconExpandAll size={14} /></span>
               </button>
               <button className={`btn ${styles.treeAction}`} onClick={() => setCollapsed(new Set(model.dirPaths()))} aria-label={t("folder.collapseAll")} title={t("folder.collapseAll")}>
                 <span className={styles.treeLabel}>{t("folder.collapseAll")}</span>
-                <span className={styles.treeIcon} aria-hidden="true">⊟</span>
+                <span className={styles.treeIcon} aria-hidden="true"><IconCollapseAll size={14} /></span>
               </button>
             </div>
           )}
@@ -366,12 +376,12 @@ export function FolderTab({ tab }: Props) {
                       aria-label={t(row.expanded ? "folder.collapseRow" : "folder.expandRow", { name: n.name })}
                       aria-expanded={row.expanded}
                     >
-                      {row.expanded ? "▾" : "▸"}
+                      {row.expanded ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />}
                     </button>
                   ) : (
                     !filesOnly && <span className={styles.twisty} aria-hidden="true" />
                   )}
-                  <span className={styles.icon} aria-hidden="true">{row.isDir ? "▤" : "≡"}</span>
+                  <span className={styles.icon} aria-hidden="true">{row.isDir ? <IconFolder size={14} /> : <IconFile size={14} />}</span>
                   <span className={styles.label}>{filesOnly ? n.path : n.name}</span>
                   {row.isDir && row.changed > 0 && <span className={styles.badge}>{t("folder.changes", { n: row.changed.toLocaleString() })}</span>}
                 </span>

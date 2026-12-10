@@ -69,3 +69,56 @@ it("tracks canUndo after copyAll to the left pane in split mode", () => {
     parent.remove();
   }
 });
+
+it("renders distinct SVG icons and labels for split chunk and row gutter controls", async () => {
+  const parent = document.body.appendChild(document.createElement("div"));
+  const ctrl = new CompareController(parent, {
+    fontSize: 13,
+    collapseMinLines: 8,
+    dark: false,
+    phrases: {
+      "Apply block to the right": "블록 전체를 오른쪽에 적용",
+      "Apply block to the left": "블록 전체를 왼쪽에 적용",
+      "Apply this line to the right": "이 줄을 오른쪽에 적용",
+      "Apply this line to the left": "이 줄을 왼쪽에 적용",
+    },
+    onChange: () => {},
+  });
+  try {
+    const left = "start\nfirst = old\nsecond = old\nend";
+    const right = "start\nfirst = new\nsecond = new\nend";
+    ctrl.build("split", left, right, diffLinesWith(left, right, NO_DIFF_OPTIONS), true);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+    const chunkButtons = parent.querySelectorAll<HTMLButtonElement>(".nr-chunk-ctl button");
+    expect(chunkButtons).toHaveLength(2);
+    expect(chunkButtons[0].getAttribute("aria-label")).toBe("블록 전체를 오른쪽에 적용");
+    expect(chunkButtons[1].getAttribute("aria-label")).toBe("블록 전체를 왼쪽에 적용");
+    expect(chunkButtons[0].querySelectorAll("svg path").length).toBe(2);
+
+    const rowLine = parent.querySelector(".cm-merge-a .nr-modified-line")!;
+    const editors = parent.querySelector<HTMLElement>(".cm-mergeViewEditors")!;
+    const revertGutter = parent.querySelector<HTMLElement>(".cm-merge-revert")!;
+    const origEditorsRect = editors.getBoundingClientRect;
+    const origGutterRect = revertGutter.getBoundingClientRect;
+    editors.getBoundingClientRect = () => new DOMRect(100, 40, 800, 300);
+    revertGutter.getBoundingClientRect = () => new DOMRect(450, 40, 90, 300);
+    try {
+      rowLine.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const rowButtons = parent.querySelectorAll<HTMLButtonElement>(".nr-row-ctl button");
+      expect(rowButtons).toHaveLength(2);
+      expect(rowButtons[0].getAttribute("aria-label")).toBe("이 줄을 오른쪽에 적용");
+      expect(rowButtons[1].getAttribute("aria-label")).toBe("이 줄을 왼쪽에 적용");
+      expect(rowButtons[0].querySelectorAll("svg path").length).toBe(2);
+      expect(chunkButtons[0].innerHTML).not.toBe(rowButtons[0].innerHTML);
+      expect(parent.querySelector<HTMLElement>(".nr-row-ctl")!.style.left).toBe("395px");
+    } finally {
+      editors.getBoundingClientRect = origEditorsRect;
+      revertGutter.getBoundingClientRect = origGutterRect;
+    }
+  } finally {
+    ctrl.destroy();
+    parent.remove();
+  }
+});

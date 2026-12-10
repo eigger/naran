@@ -104,15 +104,17 @@ button, input, select { font: inherit; color: inherit; }
 .cm-merge-revert:hover .nr-chunk-ctl, .nr-chunk-ctl:hover, .nr-chunk-ctl:focus-within { opacity: 1; }
 .cm-merge-revert .nr-chunk-ctl button {
   position: static !important; width: 20px !important; height: 20px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--border) !important; border-radius: 4px;
   background: var(--bg-canvas) !important; color: var(--fg-default); line-height: 1; cursor: pointer;
 }
-.cm-merge-revert .nr-chunk-ctl button:hover { background: var(--accent) !important; color: var(--accent-fg); border-color: var(--accent) !important; }
+.cm-merge-revert .nr-chunk-ctl button:hover { background: var(--accent-emphasis) !important; color: var(--accent-fg); border-color: var(--accent-emphasis) !important; }
 .nr-row-ctl button {
   width: 20px; height: 20px; padding: 0; line-height: 1; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--accent); border-radius: 4px; background: var(--accent-subtle); color: var(--fg-default);
 }
-.nr-row-ctl button:hover { background: var(--accent); color: var(--accent-fg); }
+.nr-row-ctl button:hover { background: var(--accent-emphasis); color: var(--accent-fg); border-color: var(--accent-emphasis); }
 .nr-unified-selected {
   --row-selection: color-mix(in srgb, var(--accent) 25%, transparent);
   background-image: linear-gradient(var(--row-selection), var(--row-selection));

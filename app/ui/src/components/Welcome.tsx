@@ -3,6 +3,7 @@ import { api, onFileDrop, pickPath } from "../ipc/api";
 import type { RecentEntry, RecentItem } from "../ipc/types";
 import { useStore, type Tab } from "../store";
 import { basename, relativeTime, shortenPath } from "../util";
+import { IconClose, IconFile, IconFolder } from "./Icons";
 import styles from "./Welcome.module.css";
 
 type Props = { tab: Extract<Tab, { kind: "welcome" }> };
@@ -184,7 +185,7 @@ export function Welcome({ tab }: Props) {
                       onClick={() => openRecent(item)}
                     >
                       <span className={styles.icon} role="img" aria-label={t(item.kind === "folder" ? "recent.folder" : "recent.file")}>
-                        {item.kind === "folder" ? "📁" : "📄"}
+                        {item.kind === "folder" ? <IconFolder size={16} /> : <IconFile size={16} />}
                       </span>
                       <span className={styles.text}>
                         <span className={styles.names}>{names}</span>
@@ -202,7 +203,7 @@ export function Welcome({ tab }: Props) {
                       aria-label={`${t("recent.remove")}: ${names}`}
                       onClick={() => removeRecent(item)}
                     >
-                      ×
+                      <IconClose size={13} />
                     </button>
                   </li>
                 );

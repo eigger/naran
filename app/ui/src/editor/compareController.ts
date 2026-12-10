@@ -58,6 +58,7 @@ import { chunkKind, currentDiffGutter, selectDiff, setSplitRows, splitChunkKind,
 import { lineIndex, liveLineHunks, splitRows } from "./splitRows";
 import { rowCopySpecs, type LineSide, type RowCopyDir } from "./rowApply";
 import { unifiedRows } from "./unifiedRows";
+import { createSvgIcon } from "../components/iconPaths";
 
 export type Mode = "split" | "unified";
 export type CopyDir = RowCopyDir;
@@ -420,10 +421,11 @@ export class CompareController {
   private renderChunkControls(): HTMLElement {
     const wrap = document.createElement("div");
     wrap.className = "nr-chunk-ctl";
-    const mk = (label: string, dir: CopyDir) => {
+    const mk = (dir: CopyDir) => {
       const b = document.createElement("button");
       b.type = "button";
-      b.textContent = label;
+      b.dataset.dir = dir;
+      b.append(createSvgIcon(document, dir === "ltr" ? "doubleArrowRight" : "doubleArrowLeft", 12));
       const phrase = dir === "ltr" ? "Apply block to the right" : "Apply block to the left";
       b.title = this.opts.phrases[phrase] ?? phrase;
       b.setAttribute("aria-label", b.title);
@@ -435,7 +437,7 @@ export class CompareController {
       });
       return b;
     };
-    wrap.append(mk("→", "ltr"), mk("←", "rtl"));
+    wrap.append(mk("ltr"), mk("rtl"));
     return wrap;
   }
 
@@ -448,7 +450,8 @@ export class CompareController {
     for (const dir of ["ltr", "rtl"] as const) {
       const button = gutter.ownerDocument.createElement("button");
       button.type = "button";
-      button.textContent = dir === "ltr" ? "→" : "←";
+      button.dataset.dir = dir;
+      button.append(createSvgIcon(gutter.ownerDocument, dir === "ltr" ? "arrowRight" : "arrowLeft", 12));
       button.addEventListener("click", () => {
         const row = this.selectedRow;
         if (row) this.copyRows(row.side, row.line, row.line + 1, dir);
@@ -504,10 +507,19 @@ export class CompareController {
         const pos = view.state.doc.line(line + 1).from;
         const block = view.lineBlockAt(pos);
         const textBlock = Array.isArray(block.type) ? block.type.find(part => part.type === BlockType.Text) : block;
-        return view.documentTop + (textBlock ?? block).top - indicator.parentElement.getBoundingClientRect().top;
+        const parentRect = indicator.parentElement.getBoundingClientRect();
+        const gutterRect = this.mv?.dom.querySelector(".cm-merge-revert")?.getBoundingClientRect();
+        const left = gutterRect && gutterRect.width > 0 ? gutterRect.left - parentRect.left + 45 : null;
+        return {
+          top: view.documentTop + (textBlock ?? block).top - parentRect.top,
+          left,
+        };
       },
-      write: (top) => {
-        if (top !== null && this.selectedRow === row) indicator.style.top = top + "px";
+      write: (pos) => {
+        if (pos !== null && this.selectedRow === row) {
+          indicator.style.top = pos.top + "px";
+          if (pos.left !== null) indicator.style.left = pos.left + "px";
+        }
       },
     });
   }

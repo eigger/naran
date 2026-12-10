@@ -15,7 +15,7 @@
 .open:hover, .open:focus-visible { background: var(--bg-hover); }
 .open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .missing { opacity: 0.55; cursor: default; }
-.icon { flex: none; font-size: 16px; }
+.icon { flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--fg-muted); }
 .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .names { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .paths { color: var(--fg-muted); font-family: var(--font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
