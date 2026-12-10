@@ -457,17 +457,13 @@ export class CompareController {
     const indicator = gutter.ownerDocument.createElement("div");
     indicator.className = "nr-row-ctl";
     indicator.hidden = true;
-    for (const dir of ["ltr", "rtl"] as const) {
-      const button = gutter.ownerDocument.createElement("button");
-      button.type = "button";
-      button.dataset.dir = dir;
-      button.append(createSvgIcon(gutter.ownerDocument, dir === "ltr" ? "arrowRight" : "arrowLeft", 12));
-      button.addEventListener("click", () => {
-        const row = this.selectedRow;
-        if (row) this.copyRows(row.side, row.line, row.line + 1, dir);
-      });
-      indicator.append(button);
-    }
+    const button = gutter.ownerDocument.createElement("button");
+    button.type = "button";
+    button.addEventListener("click", () => {
+      const row = this.selectedRow;
+      if (row) this.copyRows(row.side, row.line, row.line + 1, row.side === "a" ? "ltr" : "rtl");
+    });
+    indicator.append(button);
     // MergeView manages every child of its revert gutter. Keep the row controls alongside it.
     gutter.parentElement.append(indicator);
     this.indicator = indicator;
@@ -490,11 +486,12 @@ export class CompareController {
       return false;
     }
     this.selectedRow = { view, side, line };
-    const [rightButton, leftButton] = Array.from(this.indicator.querySelectorAll("button"));
-    rightButton.title = view.state.phrase("Apply this line to the right");
-    leftButton.title = view.state.phrase("Apply this line to the left");
-    rightButton.setAttribute("aria-label", rightButton.title);
-    leftButton.setAttribute("aria-label", leftButton.title);
+    const dir: RowCopyDir = side === "a" ? "ltr" : "rtl";
+    const button = this.indicator.querySelector("button")!;
+    button.dataset.dir = dir;
+    button.replaceChildren(createSvgIcon(view.dom.ownerDocument, dir === "ltr" ? "arrowRight" : "arrowLeft", 12));
+    button.title = view.state.phrase(dir === "ltr" ? "Apply this line to the right" : "Apply this line to the left");
+    button.setAttribute("aria-label", button.title);
     this.indicator.hidden = false;
     this.measureRowIndicator();
     return false;
