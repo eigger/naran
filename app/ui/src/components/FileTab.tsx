@@ -48,7 +48,7 @@ function editorPhrases(lang: Lang): Record<string, string> {
 const SIDES = ["left", "right"] as const;
 
 const EMPTY: CompareSnapshot = {
-  dirtyLeft: false, dirtyRight: false, chunkCount: 0, current: -1, line: 1, col: 1, layoutVersion: 0, rediffPending: false,
+  dirtyLeft: false, dirtyRight: false, canUndo: false, canRedo: false, chunkCount: 0, current: -1, line: 1, col: 1, layoutVersion: 0, rediffPending: false,
 };
 
 export function FileTab({ tab, active }: Props) {
@@ -696,6 +696,7 @@ export function FileTab({ tab, active }: Props) {
 
   const sideHeader = (side: Side) => {
     const f = meta?.[side];
+    const sideLabel = t(side === "left" ? "welcome.left" : "welcome.right");
     return (
       <div className={styles.fileHeader} key={side}>
         {tab.mode === "unified" && (
@@ -708,6 +709,7 @@ export function FileTab({ tab, active }: Props) {
               className={`select ${styles.mini}`}
               value={f.encoding}
               title={t("file.encoding")}
+              aria-label={`${sideLabel} ${t("file.encoding")}`}
               onChange={(e) => void changeEncoding(side, e.target.value)}
             >
               {(ENCODINGS.includes(f.encoding) ? ENCODINGS : [f.encoding, ...ENCODINGS]).map((e) => (
@@ -718,6 +720,7 @@ export function FileTab({ tab, active }: Props) {
               className={`select ${styles.mini}`}
               value={f.lineEnding}
               title={`${t("file.lineEnding")}${f.mixedLineEndings ? ` (${t("file.mixed")})` : ""}`}
+              aria-label={`${sideLabel} ${t("file.lineEnding")}`}
               onChange={(e) => changeLineEnding(side, e.target.value as LineEnding)}
             >
               {LINE_ENDINGS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
@@ -759,19 +762,19 @@ export function FileTab({ tab, active }: Props) {
           }
         />
         <span className="sep" />
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.prev()} title={t("toolbar.prev")}>↑</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.next()} title={t("toolbar.next")}>↓</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.prev()} aria-label={t("toolbar.prev")} title={t("toolbar.prev")}>↑</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.next()} aria-label={t("toolbar.next")} title={t("toolbar.next")}>↓</button>
         <span className={styles.diffCount}>{ready ? diffText : ""}</span>
         <span className="sep" />
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("ltr")} title={t("toolbar.copyRight")}>→</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("rtl")} title={t("toolbar.copyLeft")}>←</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => ctrl?.copyAll("ltr")} title={t("toolbar.allRight")}>⇉</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => ctrl?.copyAll("rtl")} title={t("toolbar.allLeft")}>⇇</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("ltr")} aria-label={t("toolbar.copyRight")} title={t("toolbar.copyRight")}>→</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("rtl")} aria-label={t("toolbar.copyLeft")} title={t("toolbar.copyLeft")}>←</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => ctrl?.copyAll("ltr")} aria-label={t("toolbar.allRight")} title={t("toolbar.allRight")}>⇉</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => ctrl?.copyAll("rtl")} aria-label={t("toolbar.allLeft")} title={t("toolbar.allLeft")}>⇇</button>
         <span className="sep" />
-        <button className="btn icon" disabled={!ready} onClick={() => ctrl?.undo()} title={t("toolbar.undo")}>↶</button>
-        <button className="btn icon" disabled={!ready} onClick={() => ctrl?.redo()} title={t("toolbar.redo")}>↷</button>
+        <button className="btn icon" disabled={!ready || !snap.canUndo} onClick={() => ctrl?.undo()} aria-label={t("toolbar.undo")} title={t("toolbar.undo")}>↶</button>
+        <button className="btn icon" disabled={!ready || !snap.canRedo} onClick={() => ctrl?.redo()} aria-label={t("toolbar.redo")} title={t("toolbar.redo")}>↷</button>
         <button className="btn" disabled={!ready || !dirtyAny} onClick={() => void save()} title={t("toolbar.save")}>{t("toolbar.save").replace(/ \(.*\)$/, "")}</button>
-        <button className="btn icon" disabled={phase === "loading"} onClick={() => void recompare()} title={t("toolbar.recompare")}>⟳</button>
+        <button className="btn icon" disabled={phase === "loading"} onClick={() => void recompare()} aria-label={t("toolbar.recompare")} title={t("toolbar.recompare")}>⟳</button>
       </div>
 
       <div className={styles.headers}>

@@ -1,5 +1,5 @@
 .root { position: relative; display: inline-flex; }
-.badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--bg-canvas); font-size: 11px; line-height: 16px; text-align: center; }
+.badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent-emphasis); color: var(--accent-fg); font-size: 11px; line-height: 16px; text-align: center; }
 .panel { position: absolute; top: calc(100% + 4px); left: 0; z-index: 50; width: min(300px, calc(100vw - 16px)); padding: 6px; overflow: auto; background: var(--bg-canvas); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
 .item { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border-radius: var(--radius); cursor: pointer; }
 .item:hover, .item:focus-within { background: var(--bg-hover); }
