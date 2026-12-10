@@ -11,7 +11,11 @@
 .check { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
 .fileFilter { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .patterns { flex: 1; min-width: 0; width: 160px; }
-.search { flex: 1 1 110px; min-width: 110px; max-width: 240px; }
+.searchWrap { position: relative; display: flex; flex: 1 1 110px; min-width: 110px; max-width: 240px; }
+.search { width: 100%; min-width: 0; }
+.searchHasClear { padding-right: 26px; }
+.clearSearch { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--fg-muted); cursor: pointer; }
+.clearSearch:hover { background: var(--bg-hover); color: var(--fg-default); }
 .results { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
 @media (max-width: 620px) {
   .treeAction { width: 28px; padding: 0; justify-content: center; }

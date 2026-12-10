@@ -19,6 +19,7 @@ import {
   IconDoubleArrowRight,
   IconRedo,
   IconRefresh,
+  IconSwap,
   IconUndo,
 } from "./Icons";
 import { detectLanguage, languageLabel, loadLanguage } from "../editor/language";
@@ -661,6 +662,21 @@ export function FileTab({ tab, active }: Props) {
 
   const copy = (dir: CopyDir) => ctrl?.copyCurrent(dir);
 
+  const swapSides = async () => {
+    const blocked = () => !alive.current || phaseRef.current === "loading" || busy.current || saving.current;
+    if (blocked() || useStore.getState().dialog || tab.left === tab.right) return;
+    if (dirtyAny && !(await askConfirm(t("reload.confirm")))) return;
+    if (blocked()) return;
+    const prev = encodings.current;
+    encodings.current = { leftEncoding: prev.rightEncoding, rightEncoding: prev.leftEncoding };
+    setExternal({});
+    ignoredFp.current = {};
+    setPhase("loading");
+    ctrl?.setLocked(true);
+    updateMeta(null);
+    useStore.getState().swapTabSides(tab.id);
+  };
+
   // --- Shortcuts (active tab only) ----------------------------------------------------------
   useEffect(() => {
     if (!active) return;
@@ -724,6 +740,7 @@ export function FileTab({ tab, active }: Props) {
             <select
               className={`select ${styles.mini}`}
               value={f.encoding}
+              disabled={!ready}
               title={t("file.encoding")}
               aria-label={`${sideLabel} ${t("file.encoding")}`}
               onChange={(e) => void changeEncoding(side, e.target.value)}
@@ -735,6 +752,7 @@ export function FileTab({ tab, active }: Props) {
             <select
               className={`select ${styles.mini}`}
               value={f.lineEnding}
+              disabled={!ready}
               title={`${t("file.lineEnding")}${f.mixedLineEndings ? ` (${t("file.mixed")})` : ""}`}
               aria-label={`${sideLabel} ${t("file.lineEnding")}`}
               onChange={(e) => changeLineEnding(side, e.target.value as LineEnding)}
@@ -798,11 +816,26 @@ export function FileTab({ tab, active }: Props) {
         <button className="btn icon" disabled={!ready || !snap.canRedo} onClick={() => ctrl?.redo()} aria-label={t("toolbar.redo")} title={t("toolbar.redo")}><IconRedo size={14} /></button>
         <button className={`btn ${ready && dirtyAny ? "primary" : ""}`} disabled={!ready || !dirtyAny} onClick={() => void save()} title={t("toolbar.save")}>{t("toolbar.saveLabel")}</button>
         <button className="btn icon" disabled={phase === "loading"} onClick={() => void recompare()} aria-label={t("toolbar.recompare")} title={t("toolbar.recompare")}><IconRefresh size={14} /></button>
+        {tab.mode === "unified" && (
+          <button className="btn icon" disabled={phase === "loading" || tab.left === tab.right} onClick={() => void swapSides()} aria-label={t("toolbar.swap")} title={t("toolbar.swap")}><IconSwap size={14} /></button>
+        )}
       </div>
 
       <div className={`${styles.headers} ${tab.mode === "split" ? styles.splitHeaders : ""}`}>
         {sideHeader("left")}
-        {tab.mode === "split" && <div className={styles.headerGutter} aria-hidden="true" />}
+        {tab.mode === "split" && (
+          <div className={styles.headerGutter}>
+            <button
+              className={`btn icon ${styles.swapBtn}`}
+              disabled={phase === "loading" || tab.left === tab.right}
+              onClick={() => void swapSides()}
+              aria-label={t("toolbar.swap")}
+              title={t("toolbar.swap")}
+            >
+              <IconSwap size={13} />
+            </button>
+          </div>
+        )}
         {sideHeader("right")}
         {tab.mode === "split" && <div className={styles.headerMinimap} aria-hidden="true" />}
       </div>

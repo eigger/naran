@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "../ipc/api";
 import { isMac } from "../platform";
 import { useStore } from "../store";
+import styles from "./Dialogs.module.css";
 
 /** macOS only: installs or removes the Finder Quick Action ("Compare with Naran"). */
 export function FinderSettings() {
@@ -37,16 +38,16 @@ export function FinderSettings() {
     }
   };
 
-  return <div>
-    <h3>{t("finder.title")}</h3>
-    {installed !== null && <p role="status">{installed ? t("finder.installed") : t("finder.notInstalled")}</p>}
-    <p>
+  return <section className={styles.section}>
+    <h3 className={styles.sectionTitle}>{t("finder.title")}</h3>
+    {installed !== null && <p role="status" className={styles.sectionMeta}>{installed ? t("finder.installed") : t("finder.notInstalled")}</p>}
+    <div className={styles.sectionRow}>
       <button className="btn" disabled={busy || installed === null} onClick={() => void run("install_finder_action")}>
         {installed ? t("finder.reinstall") : t("finder.install")}
-      </button>{" "}
+      </button>
       <button className="btn" disabled={busy || !installed} onClick={() => void run("uninstall_finder_action")}>{t("finder.remove")}</button>
-    </p>
-    {error && <p role="alert">{t("finder.error")} {error}</p>}
-    <p>{t("finder.hint")}</p>
-  </div>;
+    </div>
+    {error && <p role="alert" className={styles.sectionAlert}>{t("finder.error")} {error}</p>}
+    <p className={styles.sectionHint}>{t("finder.hint")}</p>
+  </section>;
 }

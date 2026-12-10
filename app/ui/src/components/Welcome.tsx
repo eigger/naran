@@ -3,7 +3,7 @@ import { api, onFileDrop, pickPath } from "../ipc/api";
 import type { RecentEntry, RecentItem } from "../ipc/types";
 import { useStore, type Tab } from "../store";
 import { basename, relativeTime, shortenPath } from "../util";
-import { IconClose, IconFile, IconFolder } from "./Icons";
+import { IconClose, IconFile, IconFolder, IconSwap } from "./Icons";
 import styles from "./Welcome.module.css";
 
 type Props = { tab: Extract<Tab, { kind: "welcome" }> };
@@ -27,6 +27,7 @@ export function Welcome({ tab }: Props) {
   // Pending remove/clear writes, so a reload never reads the file before they land.
   const recentWrites = useRef<Promise<unknown>>(Promise.resolve());
   const setPaths = useStore((s) => s.setWelcomePaths);
+  const swapTabSides = useStore((s) => s.swapTabSides);
   const [over, setOver] = useState(false);
 
   // OS drag and drop: two paths fill both sides, one path fills the first empty side.
@@ -159,6 +160,10 @@ export function Welcome({ tab }: Props) {
         {row("left", left)}
         {row("right", right)}
         <div className={styles.actions}>
+          <button className="btn" onClick={() => swapTabSides(id)} disabled={!left.trim() && !right.trim()}>
+            <IconSwap size={14} />
+            {t("welcome.swap")}
+          </button>
           <button className="btn primary" onClick={go} disabled={!left.trim() || !right.trim()}>
             {t("welcome.compare")}
           </button>

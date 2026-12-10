@@ -97,6 +97,7 @@ interface State {
   newTab(): string;
   activate(id: string): void;
   setWelcomePaths(id: string, paths: Partial<Pick<Tab, "left" | "right">>): void;
+  swapTabSides(id: string): void;
   setDirty(id: string, dirty: boolean): void;
   setMode(id: string, mode: ViewMode): void;
   /** Sets the comparison options of a file tab and remembers them for the next comparisons. */
@@ -189,6 +190,14 @@ export const useStore = create<State>((set, get) => ({
   setWelcomePaths: (id, paths) =>
     set((s) => ({
       tabs: s.tabs.map((tab) => tab.id === id && tab.kind === "welcome" ? { ...tab, ...paths } : tab),
+    })),
+  swapTabSides: (id) =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) => {
+        if (tab.id !== id) return tab;
+        if (tab.kind === "file") return { ...tab, left: tab.right, right: tab.left, dirty: false };
+        return { ...tab, left: tab.right, right: tab.left };
+      }),
     })),
   setDirty: (id, dirty) =>
     set((s) => ({
