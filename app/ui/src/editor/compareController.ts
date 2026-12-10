@@ -20,8 +20,6 @@ import {
   EditorView,
   WidgetType,
   drawSelection,
-  highlightActiveLine,
-  highlightActiveLineGutter,
   highlightWhitespace,
   keymap,
   lineNumbers,
@@ -51,14 +49,15 @@ import {
 } from "@codemirror/merge";
 import { syntaxHighlighting, type LanguageSupport } from "@codemirror/language";
 import { exceedsSyntaxLimit, syntaxStyle, type SyntaxSize } from "./language";
-import { makeOverride } from "./hunks";
+import { hunksValid, makeOverride } from "./hunks";
 import { diffConfigFor, findSetChunks, landSplit, landUnified, staleGuard, type FullRediffConfig } from "./fullRediff";
 import { blankPads, needsAlign, type Pad } from "./alignment";
 import { NO_DIFF_OPTIONS, type DiffOptions } from "./diffOptions";
+import { chunkKind, currentDiffGutter, selectDiff, setSplitRows, splitChunkKind, splitDiffColors, type ChunkKind } from "./diffColors";
+import { liveLineHunks, splitRows } from "./splitRows";
 
 export type Mode = "split" | "unified";
 export type CopyDir = "ltr" | "rtl";
-export type ChunkKind = "added" | "removed" | "modified";
 
 export interface CompareSnapshot {
   dirtyLeft: boolean;
@@ -96,8 +95,6 @@ export interface ControllerOptions {
   phrases: Record<string, string>;
   onChange(s: CompareSnapshot): void;
 }
-
-const chunkKind = (c: Chunk): ChunkKind => (c.fromA === c.toA ? "added" : c.fromB === c.toB ? "removed" : "modified");
 
 /** Block padding that keeps the panes aligned around blank lines that exist on one side only. */
 const setPads = StateEffect.define<DecorationSet>();
@@ -155,8 +152,6 @@ function editorTheme(fontSize: number, dark: boolean): Extension {
         color: "var(--fg-muted)",
         border: "none",
       },
-      ".cm-activeLine": { backgroundColor: "var(--bg-active-line)" },
-      ".cm-activeLineGutter": { backgroundColor: "var(--bg-active-line)" },
       "&.cm-focused": { outline: "none" },
     },
     { dark },
@@ -203,10 +198,11 @@ export class CompareController {
   private setChunksType: StateEffectType<readonly Chunk[]> | null = null;
   private lastBlockedNotice = 0;
   private alignChunks: unknown = null;
-  private alignHeight = 0;
+  private alignHeight: [number, number] = [0, 0];
   private diffOptions: DiffOptions = NO_DIFF_OPTIONS;
   private alignQueued = false;
   private padKey = "";
+  private knownSplitHunks: { left: Text; right: Text; hunks: ArrayLike<number> } | null = null;
   private dead = false;
   private locked = false;
   private dirtyLeft = false;
@@ -257,14 +253,16 @@ export class CompareController {
         parent: this.parent,
         orientation: "a-b",
         highlightChanges: true,
-        gutter: true,
+        gutter: false,
         diffConfig,
         collapseUnchanged: collapse,
         revertControls: "a-to-b",
         renderRevertControl: () => this.renderChunkControls(),
       });
       this.lastFocused = this.mv.b;
+      this.knownSplitHunks = { left: this.mv.a.state.doc, right: this.mv.b.state.doc, hunks };
     } else {
+      this.knownSplitHunks = null;
       this.uv = new EditorView({
         parent: this.parent,
         state: EditorState.create({
@@ -297,7 +295,7 @@ export class CompareController {
     }
     this.refreshDirty();
     this.emit(true);
-    this.scheduleAlign();
+    this.align();
   }
 
   /** Re-aligns the split panes after the chunks or documents changed (coalesced per tick). */
@@ -313,33 +311,31 @@ export class CompareController {
   private align() {
     const mv = this.mv;
     if (!mv || this.dead || this.building) return;
+    const left = mv.a.state.doc;
+    const right = mv.b.state.doc;
+    const known = this.knownSplitHunks;
+    const hunks = known?.left === left && known.right === right && hunksValid(left.lines, right.lines, known.hunks)
+      ? known.hunks
+      : liveLineHunks(left, right, mv.chunks, this.diffOptions);
+    const rows = splitRows(left, right, hunks, this.diffOptions);
     let pads: { a: Pad[]; b: Pad[] } = { a: [], b: [] };
     if (this.diffOptions.ignoreBlankLines) {
-      const found = getChunks(mv.a.state);
-      if (found) {
-        const lineAt = (doc: Text, pos: number) =>
-          pos > doc.length || (pos === doc.length && doc.line(doc.lines).from !== doc.length) ? doc.lines : doc.lineAt(pos).number - 1;
-        const da = mv.a.state.doc;
-        const db = mv.b.state.doc;
-        const hunks: number[] = [];
-        for (const c of found.chunks) hunks.push(lineAt(da, c.fromA), lineAt(da, c.toA), lineAt(db, c.fromB), lineAt(db, c.toB));
-        pads = blankPads(da.toString().split("\n"), db.toString().split("\n"), hunks);
-      }
+      pads = blankPads(left.toString().split("\n"), right.toString().split("\n"), hunks);
     }
-    const heights = [mv.a.defaultLineHeight, mv.b.defaultLineHeight];
+    const heights: [number, number] = [mv.a.defaultLineHeight, mv.b.defaultLineHeight];
     this.alignChunks = mv.chunks;
-    this.alignHeight = heights[0];
-    const key = JSON.stringify([pads, heights]);
+    this.alignHeight = heights;
+    const key = JSON.stringify([rows, pads, heights, mv.a.state.phrase("No content on the left")]);
     if (key === this.padKey) return;
     this.padKey = key;
-    mv.a.dispatch({ effects: setPads.of(padDecorations(mv.a.state.doc, pads.a, heights[0])) });
-    mv.b.dispatch({ effects: setPads.of(padDecorations(mv.b.state.doc, pads.b, heights[1])) });
+    mv.a.dispatch({ effects: [setPads.of(padDecorations(left, pads.a, heights[0])), setSplitRows.of({ rows: rows[0], lineHeight: heights[0] })] });
+    mv.b.dispatch({ effects: [setPads.of(padDecorations(right, pads.b, heights[1])), setSplitRows.of({ rows: rows[1], lineHeight: heights[1] })] });
   }
 
   private unifiedExtension(original: Text, collapse: { margin: number; minSize: number }): Extension {
     return unifiedMergeView({
       original,
-      gutter: true,
+      gutter: false,
       highlightChanges: true,
       mergeControls: true,
       diffConfig: this.diffConf!,
@@ -349,9 +345,8 @@ export class CompareController {
 
   private baseExtensions(side: "a" | "b"): Extension[] {
     return [
+      currentDiffGutter(side, this.mode === "unified"),
       lineNumbers(),
-      highlightActiveLineGutter(),
-      highlightActiveLine(),
       drawSelection(),
       history(),
       search({ top: true }),
@@ -362,24 +357,26 @@ export class CompareController {
       this.whitespace.of(this.opts.showWhitespace ? highlightWhitespace() : []),
       (side === "a" ? this.languageA : this.languageB).of(this.syntaxExtension(side)),
       this.phrases.of(EditorState.phrases.of(this.opts.phrases)),
+      this.mode === "split" ? splitDiffColors() : [],
       padField,
       staleGuard(() => this.stale, () => this.notifyStaleBlocked()),
       EditorView.updateListener.of((u) => {
         if (this.building) return;
+        if (this.mv && u.docChanged) this.padKey = "";
         // Padding-only transactions must not trigger another alignment pass.
-        if (!u.docChanged && u.transactions.length > 0 && u.transactions.every((tr) => tr.effects.length > 0 && tr.effects.every((e) => e.is(setPads)))) return;
+        if (!u.docChanged && u.transactions.length > 0 && u.transactions.every((tr) =>
+          tr.effects.length > 0 && tr.effects.every((e) => e.is(setPads) || e.is(setSplitRows)))) return;
         const mv = this.mv;
         if (mv && !this.setChunksType) this.setChunksType = findSetChunks(u, mv.chunks);
         if (
           mv &&
           !this.stale &&
-          this.diffOptions.ignoreBlankLines &&
           needsAlign({
             docChanged: u.docChanged,
             chunks: mv.chunks,
             lastChunks: this.alignChunks,
             lineHeight: u.view.defaultLineHeight,
-            lastLineHeight: this.alignHeight,
+            lastLineHeight: this.alignHeight[u.view === mv.a ? 0 : 1],
           })
         ) {
           this.scheduleAlign();
@@ -457,6 +454,7 @@ export class CompareController {
     if (!now.left.eq(docs.left) || !now.right.eq(docs.right) || this.composing()) return void this.markStale();
     if (hunks) conf.override = makeOverride(docs.left.toString(), docs.right.toString(), hunks, options);
     if (this.mv) {
+      if (hunks) this.knownSplitHunks = { ...docs, hunks };
       if (!this.setChunksType) {
         console.error("[naran] cannot land the full re-diff: MergeView's chunk effect was not seen");
         this.opts.onRediffFailed?.();
@@ -721,7 +719,11 @@ export class CompareController {
     const idx = ((i % chunks.length) + chunks.length) % chunks.length;
     const pos = Math.min(chunks[idx].fromB, view.state.doc.length);
     this.current = idx;
-    view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+    this.mv?.a.dispatch({ effects: selectDiff.of(idx) });
+    view.dispatch({
+      selection: { anchor: pos },
+      effects: [selectDiff.of(idx), EditorView.scrollIntoView(pos, { y: "center" })],
+    });
     this.emit(false);
   }
 
@@ -827,7 +829,7 @@ export class CompareController {
       return {
         top: first.top / total,
         height: Math.max((last.bottom - first.top) / total, 0),
-        kind: chunkKind(c),
+        kind: this.mv ? splitChunkKind(this.mv.a.state, this.mv.b.state, c) : chunkKind(c),
       };
     });
   }

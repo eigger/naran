@@ -6,7 +6,7 @@ import { sameDiffOptions } from "../editor/diffOptions";
 import { CompareController, type CompareSnapshot, type CopyDir, type Mode } from "../editor/compareController";
 import { fileTabHandles, recompareHandles, useStore, type Tab } from "../store";
 import { binaryReloadAction, decideExternalChange, isCheckStale, reloadConfirmKind } from "../editor/externalChange";
-import type { Key } from "../i18n";
+import { translate, type Key, type Lang } from "../i18n";
 import { basename, errorMessage, formatSize } from "../util";
 import { Minimap } from "./Minimap";
 import { OptionsMenu } from "./OptionsMenu";
@@ -25,16 +25,19 @@ const OPTION_ITEMS: Array<[keyof DiffOptions, Key, Key]> = [
   ["ignoreBlankLines", "options.blankLines", "options.blankLinesTitle"],
 ];
 
-// CodeMirror's Accept copies from the right document; Reject copies from the left.
-const PHRASES = {
-  ko: {
-    Accept: "오른쪽",
-    Reject: "왼쪽",
-    "$ unchanged lines": "변경 없는 $줄 (클릭하여 펼치기)",
-    "$ more lines": "$줄 더 보기",
-  },
-  en: { Accept: "Right", Reject: "Left" },
-} as const;
+function editorPhrases(lang: Lang): Record<string, string> {
+  return {
+    ...(lang === "ko" && {
+      "$ unchanged lines": "변경 없는 $줄 (클릭하여 펼치기)",
+      "$ more lines": "$줄 더 보기",
+      "No content on the left": "왼쪽에 내용 없음",
+      "No content on the right": "오른쪽에 내용 없음",
+    }),
+    // CodeMirror's Accept copies from the right document; Reject copies from the left.
+    Accept: translate(lang, "file.copyLeft"),
+    Reject: translate(lang, "file.copyRight"),
+  };
+}
 
 const SIDES = ["left", "right"] as const;
 
@@ -127,7 +130,7 @@ export function FileTab({ tab, active }: Props) {
       onRediffFailed: () => toast(useStore.getState().t("options.rediffFailed"), "error"),
       onStaleBlocked: () => toast(useStore.getState().t("options.rediffWait")),
       rediff: (left, right, options) => api.diffText(left, right, options),
-      phrases: PHRASES[s.lang],
+      phrases: editorPhrases(s.lang),
       onChange: (snapshot) => {
         snapRef.current = snapshot;
         setSnap(snapshot);
@@ -191,7 +194,7 @@ export function FileTab({ tab, active }: Props) {
 
   // --- Settings and visibility -------------------------------------------------------------
   useEffect(() => {
-    ctrl?.setAppearance(fontSize, dark, PHRASES[lang]);
+    ctrl?.setAppearance(fontSize, dark, editorPhrases(lang));
   }, [ctrl, fontSize, dark, lang]);
   useEffect(() => {
     ctrl?.setShowWhitespace(showWhitespace);
@@ -689,6 +692,9 @@ export function FileTab({ tab, active }: Props) {
     const f = meta?.[side];
     return (
       <div className={styles.fileHeader} key={side}>
+        {tab.mode === "unified" && (
+          <span className={styles.fileRole}>{t(side === "left" ? "file.unifiedBase" : "file.unifiedCompared")}</span>
+        )}
         <span className={styles.path} title={tab[side]}>{tab[side]}</span>
         {f && !f.isBinary && (
           <>
@@ -796,7 +802,7 @@ export function FileTab({ tab, active }: Props) {
 
       <div className={styles.body}>
         <div ref={hostRef} className={styles.editor} style={{ visibility: ready ? "visible" : "hidden" }} />
-        {ready && <Minimap ctrl={ctrl} version={markerVersion} />}
+        {ready && <Minimap ctrl={ctrl} version={markerVersion} mode={tab.mode} />}
         {phase === "loading" && <div className={styles.overlay}>{t("file.loading")}</div>}
         {phase === "error" && (
           <div className={styles.overlay}>

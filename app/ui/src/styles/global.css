@@ -35,11 +35,51 @@ button, input, select { font: inherit; color: inherit; }
 /* ---- CodeMirror merge view: map diff colours to design tokens ---- */
 .cm-editor { height: 100%; }
 .cm-mergeView { height: 100%; overflow-y: auto; }
-.cm-merge-a .cm-changedLine, .cm-deletedChunk { background-color: var(--diff-del-line) !important; }
-.cm-merge-b .cm-changedLine, .cm-inlineChangedLine, .cm-insertedLine { background-color: var(--diff-add-line) !important; }
-.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText { background: var(--diff-del-word) !important; }
-.cm-merge-b .cm-changedText { background: var(--diff-add-word) !important; }
-.cm-merge-b .cm-deletedText { background: var(--diff-del-word) !important; }
+.cm-changedLine {
+  --diff-word: var(--diff-add-word);
+  background-color: var(--diff-add-line) !important;
+  box-shadow: inset 3px 0 var(--success);
+}
+.cm-mergeView .cm-changedLine {
+  background-color: transparent !important;
+  box-shadow: none;
+}
+.cm-mergeView .cm-line.nr-present-line {
+  --diff-word: var(--diff-add-word);
+  background-color: var(--diff-add-line) !important;
+  box-shadow: inset 3px 0 var(--success);
+}
+.cm-mergeView .cm-line.nr-modified-line {
+  --diff-word: var(--diff-mod-word);
+  background-color: var(--diff-mod-line) !important;
+  box-shadow: inset 3px 0 var(--diff-mod-mark);
+}
+.cm-deletedChunk:has(.cm-deletedLine) {
+  --diff-word: var(--diff-del-word);
+  background-color: var(--diff-del-line) !important;
+  box-shadow: inset 3px 0 var(--danger);
+}
+.cm-changedText, .cm-deletedChunk .cm-deletedText { background: var(--diff-word, var(--diff-add-word)) !important; }
+.cm-mergeView .cm-changedText { background: var(--diff-word, transparent) !important; }
+.nr-missing-lines {
+  background-color: var(--diff-del-line);
+  box-shadow: inset 3px 0 var(--danger);
+  color: var(--fg-default);
+  font-family: var(--font-ui);
+  padding-inline: 6px;
+}
+.nr-missing-overlay { position: relative; height: 0; pointer-events: none; }
+.nr-missing-overlay .nr-missing-lines { position: absolute; inset-inline: 0; }
+.nr-diff-gutter { width: 12px; }
+.nr-current-diff { position: relative; }
+.nr-current-diff::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 2px;
+  border-block: 5px solid transparent;
+  border-inline-start: 8px solid var(--accent);
+}
 /* Syntax colors inside the stronger word highlight: the base palette is too faint there, so the
    tokens use these variants (contrast 4.8:1 or more in light, 4.7:1 or more in dark; see docs/04). */
 .cm-changedText, .cm-deletedText {
@@ -51,8 +91,6 @@ button, input, select { font: inherit; color: inherit; }
   --syn-function: #f0dcff; --syn-type: #ffd9b0; --syn-property: #cde7ff; --syn-tag: #d5ffdc;
   --syn-punct: #e6edf3; --syn-meta: #f0dcff;
 }
-.cm-merge-a .cm-changedLineGutter, .cm-deletedLineGutter { background: var(--danger) !important; }
-.cm-merge-b .cm-changedLineGutter { background: var(--success) !important; }
 .cm-collapsedLines {
   background: var(--fold-bg) !important; color: var(--fold-fg) !important;
   font-family: var(--font-ui); font-size: 12px; padding: 3px 8px 3px 10px !important;
@@ -66,7 +104,22 @@ button, input, select { font: inherit; color: inherit; }
   background: var(--bg-canvas) !important; color: var(--fg-default); line-height: 1; cursor: pointer;
 }
 .cm-merge-revert .nr-chunk-ctl button:hover { background: var(--accent) !important; color: var(--accent-fg); border-color: var(--accent) !important; }
-.cm-deletedChunk button[name=accept] { background: var(--success) !important; }
-.cm-deletedChunk button[name=reject] { background: var(--danger) !important; }
+.cm-deletedChunk .cm-chunkButtons {
+  position: static !important;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 4px;
+  padding: 2px 5px 2px 0;
+}
+.cm-deletedChunk .cm-chunkButtons button {
+  background: var(--bg-subtle) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--fg-default) !important;
+  margin: 0;
+}
+.cm-deletedChunk .cm-chunkButtons button:hover {
+  background: var(--bg-hover) !important;
+}
 .cm-panels { background: var(--bg-subtle); color: var(--fg-default); border-color: var(--border); }
 .cm-panels input, .cm-panels button { font-family: var(--font-ui); }
