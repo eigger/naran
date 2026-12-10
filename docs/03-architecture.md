@@ -142,6 +142,7 @@ UI와 완전히 분리된 엔진입니다. 나중에 CLI 전용 도구나 다른
 |---|---|
 | 설정 | `%APPDATA%\Naran\settings.json` (Sparse Package + `win32App` 동작이라 경로 가상화 없음) |
 | 최근 비교 기록 | `%APPDATA%\Naran\recent.json` (설정과 같은 폴더, 원자적 쓰기, 최대 20개. 이 PC 밖으로 보내지 않음. `recent.lock`으로 프로세스 간 직렬화. 경로는 끝 구분자와 `\\?\` 접두사를 정리해 저장하고 Windows에서는 대소문자 무시로 비교. 깨졌거나 읽을 수 없는 항목뿐인 파일은 `recent.json.bak`에 한 번 복사하고 빈 목록으로 시작, 그 밖의 읽기 오류(공유 위반 등)는 덮어쓰지 않음) |
+| 창 위치·크기 | `%APPDATA%\Naran\window-state.json` (설정과 같은 폴더, 원자적 쓰기, `window-state.lock` 직렬화. 물리 좌표·내부 크기·최대화 상태를 저장하고, 시작 시 연결된 모니터 작업 영역 안으로 보정해 복원. 보조 폴더 창(`--folder-window`)은 살짝 어긋나게 띄우고 주 창 상태를 덮어쓰지 않음) |
 
 > 설치 폴더가 `%LOCALAPPDATA%\Naran`(Tauri 기본)이므로, 사용자 데이터는 설치 폴더와 섞이지 않게 `%APPDATA%\Naran`에 둡니다 ([Spike 3](../spikes/03-installer/RESULT.md)).
 | 셸 확장 상태 (왼쪽 선택) | 셸 확장 자체에서 관리 ([05 문서](05-shell-integration.md#왼쪽-선택-상태-저장) 참고) |
