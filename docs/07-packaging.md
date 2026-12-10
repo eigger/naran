@@ -28,9 +28,13 @@ winget 등록은 선택 사항입니다. 자체 서명 인증서로는 winget �
  ├─ naran.exe              Tauri 앱
  ├─ NaranShell.dll         우클릭 메뉴 확장
  ├─ NaranIdentity.msix     Sparse Package (매니페스트만 담은 작은 패키지)
+ ├─ resources.pri          MRT 리소스 인덱스 (ExternalLocation 기준 아이콘 조회용)
  ├─ naran.cer              공개 인증서 (신뢰 등록용)
- └─ Assets\                아이콘
+ └─ Assets\                MSIX/작업 표시줄용 아이콘 세트
 ```
+
+> **왜 `resources.pri`와 `Assets\`를 `naran.exe` 옆에 함께 배포하나요?**  
+> Windows 11에서 Sparse Package(`AllowExternalContent=true`)를 `-ExternalLocation "$INSTDIR"`로 등록하면 작업 표시줄의 MRT 리소스 조회(`@{PackageFullName?ms-resource://Naran/Files/Assets/Square44x44Logo.png}`)가 패키지 내부가 아닌 `$INSTDIR` 기준으로 수행됩니다. 따라서 `resources.pri`와 `Assets\*.png`가 설치 폴더에 함께 있어야 작업 표시줄에 앱 아이콘이 정상 표시됩니다.
 
 ### 설치 단계 (NSIS 설치 스크립트)
 

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" fill="none">
+  <defs>
+    <clipPath id="diffCard">
+      <rect x="132" y="306" width="760" height="412" rx="64" />
+    </clipPath>
+  </defs>
+
+  <!-- Deep navy rounded app icon base -->
+  <rect x="72" y="72" width="880" height="880" rx="200" fill="#061430" />
+
+  <!-- Split diff card: green addition row on top, red deletion row on bottom -->
+  <g clip-path="url(#diffCard)">
+    <rect x="132" y="306" width="760" height="206" fill="#034B2D" />
+    <rect x="132" y="512" width="760" height="206" fill="#611921" />
+  </g>
+
+  <!-- Addition glyph (+) and top bar -->
+  <rect x="200" y="393" width="120" height="32" rx="7" fill="#4EF69E" />
+  <rect x="244" y="349" width="32" height="120" rx="7" fill="#4EF69E" />
+  <rect x="386" y="381" width="446" height="56" rx="28" fill="#4EF69E" />
+
+  <!-- Deletion glyph (-) and bottom bar -->
+  <rect x="200" y="599" width="120" height="32" rx="7" fill="#FC6B68" />
+  <rect x="386" y="587" width="374" height="56" rx="28" fill="#FC6B68" />
+</svg>
