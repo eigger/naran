@@ -4,6 +4,15 @@ export function basename(p: string): string {
   return i >= 0 ? t.slice(i + 1) : t;
 }
 
+/** Splits a file path into its parent directory (keeping trailing separator) and file name. */
+export function splitPath(p: string): { dir: string; name: string } {
+  const trimmed = p.replace(/[\\/]+$/, "");
+  if (!trimmed) return { dir: "", name: p };
+  const i = Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/"));
+  if (i < 0) return { dir: "", name: trimmed };
+  return { dir: trimmed.slice(0, i + 1), name: trimmed.slice(i + 1) };
+}
+
 export function joinPath(root: string, rel: string): string {
   const sep = root.includes("\\") ? "\\" : "/";
   return root.replace(/[\\/]+$/, "") + sep + rel.split("/").join(sep);

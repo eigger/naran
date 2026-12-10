@@ -7,7 +7,7 @@ import { CompareController, type CompareSnapshot, type CopyDir, type Mode } from
 import { fileTabHandles, recompareHandles, useStore, type Tab } from "../store";
 import { binaryReloadAction, decideExternalChange, isCheckStale, reloadConfirmKind } from "../editor/externalChange";
 import { translate, type Key, type Lang } from "../i18n";
-import { basename, errorMessage, formatSize } from "../util";
+import { basename, errorMessage, formatSize, shortenPath, splitPath } from "../util";
 import { Minimap } from "./Minimap";
 import { OptionsMenu } from "./OptionsMenu";
 import {
@@ -59,7 +59,7 @@ function editorPhrases(lang: Lang): Record<string, string> {
 const SIDES = ["left", "right"] as const;
 
 const EMPTY: CompareSnapshot = {
-  dirtyLeft: false, dirtyRight: false, canUndo: false, canRedo: false, chunkCount: 0, current: -1, line: 1, col: 1, layoutVersion: 0, rediffPending: false,
+  dirtyLeft: false, dirtyRight: false, canUndo: false, canRedo: false, chunkCount: 0, stats: { added: 0, deleted: 0, modified: 0 }, current: -1, line: 1, col: 1, layoutVersion: 0, rediffPending: false,
 };
 
 export function FileTab({ tab, active }: Props) {
@@ -708,12 +708,17 @@ export function FileTab({ tab, active }: Props) {
   const sideHeader = (side: Side) => {
     const f = meta?.[side];
     const sideLabel = t(side === "left" ? "welcome.left" : "welcome.right");
+    const { dir, name } = splitPath(tab[side]);
+    const shortDir = dir.length > 1 ? shortenPath(dir.slice(0, -1), 36) + dir.slice(-1) : dir;
     return (
       <div className={styles.fileHeader} key={side}>
         {tab.mode === "unified" && (
           <span className={styles.fileRole}>{t(side === "left" ? "file.unifiedBase" : "file.unifiedCompared")}</span>
         )}
-        <span className={styles.path} title={tab[side]}>{tab[side]}</span>
+        <span className={styles.path} title={tab[side]}>
+          {shortDir && <span className={styles.pathDir}>{shortDir}</span>}
+          <span className={styles.pathName}>{name}</span>
+        </span>
         {f && !f.isBinary && (
           <>
             <select
@@ -776,6 +781,13 @@ export function FileTab({ tab, active }: Props) {
         <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.prev()} aria-label={t("toolbar.prev")} title={t("toolbar.prev")}><IconArrowUp size={14} /></button>
         <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.next()} aria-label={t("toolbar.next")} title={t("toolbar.next")}><IconArrowDown size={14} /></button>
         <span className={styles.diffCount}>{ready ? diffText : ""}</span>
+        {ready && (snap.stats.added > 0 || snap.stats.deleted > 0 || snap.stats.modified > 0) && (
+          <span className={styles.diffStats} aria-label={t("toolbar.statsLabel", { ...snap.stats })}>
+            {snap.stats.added > 0 && <span className={styles.statAdd}>+{snap.stats.added}</span>}
+            {snap.stats.deleted > 0 && <span className={styles.statDel}>−{snap.stats.deleted}</span>}
+            {snap.stats.modified > 0 && <span className={styles.statMod}>~{snap.stats.modified}</span>}
+          </span>
+        )}
         <span className="sep" />
         <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("ltr")} aria-label={t("toolbar.copyRight")} title={t("toolbar.copyRight")}><IconArrowRight size={14} /></button>
         <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("rtl")} aria-label={t("toolbar.copyLeft")} title={t("toolbar.copyLeft")}><IconArrowLeft size={14} /></button>
@@ -784,13 +796,15 @@ export function FileTab({ tab, active }: Props) {
         <span className="sep" />
         <button className="btn icon" disabled={!ready || !snap.canUndo} onClick={() => ctrl?.undo()} aria-label={t("toolbar.undo")} title={t("toolbar.undo")}><IconUndo size={14} /></button>
         <button className="btn icon" disabled={!ready || !snap.canRedo} onClick={() => ctrl?.redo()} aria-label={t("toolbar.redo")} title={t("toolbar.redo")}><IconRedo size={14} /></button>
-        <button className="btn" disabled={!ready || !dirtyAny} onClick={() => void save()} title={t("toolbar.save")}>{t("toolbar.save").replace(/ \(.*\)$/, "")}</button>
+        <button className={`btn ${ready && dirtyAny ? "primary" : ""}`} disabled={!ready || !dirtyAny} onClick={() => void save()} title={t("toolbar.save")}>{t("toolbar.saveLabel")}</button>
         <button className="btn icon" disabled={phase === "loading"} onClick={() => void recompare()} aria-label={t("toolbar.recompare")} title={t("toolbar.recompare")}><IconRefresh size={14} /></button>
       </div>
 
-      <div className={styles.headers}>
+      <div className={`${styles.headers} ${tab.mode === "split" ? styles.splitHeaders : ""}`}>
         {sideHeader("left")}
+        {tab.mode === "split" && <div className={styles.headerGutter} aria-hidden="true" />}
         {sideHeader("right")}
+        {tab.mode === "split" && <div className={styles.headerMinimap} aria-hidden="true" />}
       </div>
 
       <div className={styles.banners} role="status">
@@ -854,7 +868,7 @@ export function FileTab({ tab, active }: Props) {
               {t("options.active", { list: activeOptions.map(([, label]) => t(label)).join(", ") })}
             </span>
           )}
-          {ready && <span>{snap.chunkCount === 0 ? t("file.identical") : t("status.diffs", { n: snap.chunkCount })}</span>}
+          {ready && snap.chunkCount === 0 && <span>{t("file.identical")}</span>}
           {tab.mode === "unified" && ready && <span className="muted">{t("file.unifiedNote")}</span>}
         </div>
         <div className={styles.statusMeta}>
@@ -863,18 +877,9 @@ export function FileTab({ tab, active }: Props) {
               {ctrl?.syntaxDisabledBySize ? t("syntax.tooBig") : t("syntax.language", { name: langName })}
             </span>
           )}
-          {meta && !meta.left.isBinary && (
-            <span>
-              {meta.left.encoding}{meta.left.bom ? " BOM" : ""} · {lineLabel(meta.left)} ↔ {meta.right.encoding}{meta.right.bom ? " BOM" : ""} · {lineLabel(meta.right)}
-            </span>
-          )}
           {dirtyAny && <span className={styles.dot}>● {t("status.dirty")}</span>}
         </div>
       </div>
     </div>
   );
-}
-
-function lineLabel(f: FileContent): string {
-  return LINE_ENDINGS.find(([v]) => v === f.lineEnding)![1] + (f.mixedLineEndings ? "*" : "");
 }

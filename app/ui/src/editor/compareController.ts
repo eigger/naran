@@ -63,12 +63,19 @@ import { createSvgIcon } from "../components/iconPaths";
 export type Mode = "split" | "unified";
 export type CopyDir = RowCopyDir;
 
+export interface DiffStats {
+  added: number;
+  deleted: number;
+  modified: number;
+}
+
 export interface CompareSnapshot {
   dirtyLeft: boolean;
   dirtyRight: boolean;
   canUndo: boolean;
   canRedo: boolean;
   chunkCount: number;
+  stats: DiffStats;
   /** 0-based index of the current difference, -1 if none selected. */
   current: number;
   line: number;
@@ -211,6 +218,9 @@ export class CompareController {
   private knownHunks: { left: Text; right: Text; hunks: ArrayLike<number> } | null = null;
   private rowLayout: {
     left: Text; right: Text; chunks: readonly Chunk[]; hunks: ArrayLike<number>; rows: ReturnType<typeof splitRows>;
+  } | null = null;
+  private statsCache: {
+    left: Text; right: Text; chunks: readonly Chunk[]; stale: boolean; mode: Mode; stats: DiffStats;
   } | null = null;
   private indicator: HTMLElement | null = null;
   private selectedRow: { view: EditorView; side: LineSide; line: number } | null = null;
@@ -591,6 +601,7 @@ export class CompareController {
     this.hideRowIndicator();
     this.indicator = null;
     this.rowLayout = null;
+    this.statsCache = null;
     this.knownHunks = null;
     this.mv?.destroy();
     this.uv?.destroy();
@@ -710,12 +721,68 @@ export class CompareController {
       canUndo: v ? undoDepth(v.state) > 0 : false,
       canRedo: v ? redoDepth(v.state) > 0 : false,
       chunkCount: count,
+      stats: this.computeStats(),
       current: this.current,
       line: line?.number ?? 1,
       col: line ? head - line.from + 1 : 1,
       layoutVersion: this.layoutVersion,
       rediffPending: this.stale,
     });
+  }
+
+  private computeStats(): DiffStats {
+    const chunks = this.chunks();
+    const { left, right } = this.getDocs();
+    const cached = this.statsCache;
+    if (
+      cached &&
+      cached.left === left &&
+      cached.right === right &&
+      cached.chunks === chunks &&
+      cached.stale === this.stale &&
+      cached.mode === this.mode
+    ) {
+      return cached.stats;
+    }
+    const cache = (stats: DiffStats) => {
+      this.statsCache = { left, right, chunks, stale: this.stale, mode: this.mode, stats };
+      return stats;
+    };
+    if (chunks.length === 0) return cache({ added: 0, deleted: 0, modified: 0 });
+    let added = 0;
+    let deleted = 0;
+    let modified = 0;
+    if (this.mv && !this.stale) {
+      const { rows } = this.alignedRows(left, right, chunks);
+      for (const [from, to, kind] of rows.left.lines) {
+        if (kind === "modified") modified += to - from;
+        else deleted += to - from;
+      }
+      for (const [from, to, kind] of rows.right.lines) {
+        if (kind === "present") added += to - from;
+      }
+      return cache({ added, deleted, modified });
+    }
+    const countLines = (doc: Text, from: number, to: number, end: number) => {
+      if (to <= from) return 0;
+      const startLine = doc.lineAt(Math.min(from, doc.length)).number;
+      const endLine = doc.lineAt(Math.min(end, doc.length)).number;
+      return endLine - startLine + 1;
+    };
+    for (const c of chunks) {
+      const la = countLines(left, c.fromA, c.toA, c.endA);
+      const lb = countLines(right, c.fromB, c.toB, c.endB);
+      if (this.uv) {
+        deleted += la;
+        added += lb;
+      } else {
+        const mod = Math.min(la, lb);
+        modified += mod;
+        deleted += la - mod;
+        added += lb - mod;
+      }
+    }
+    return cache({ added, deleted, modified });
   }
 
   // --- Appearance ---------------------------------------------------------------------------
