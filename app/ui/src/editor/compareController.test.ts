@@ -96,7 +96,8 @@ it("renders distinct SVG icons and labels for split chunk and row gutter control
     expect(chunkButtons[1].getAttribute("aria-label")).toBe("블록 전체를 왼쪽에 적용");
     expect(chunkButtons[0].querySelectorAll("svg path").length).toBe(2);
 
-    const rowLine = parent.querySelector(".cm-merge-a .nr-modified-line")!;
+    const leftRowLine = parent.querySelector(".cm-merge-a .nr-modified-line")!;
+    const rightRowLine = parent.querySelector(".cm-merge-b .nr-modified-line")!;
     const editors = parent.querySelector<HTMLElement>(".cm-mergeViewEditors")!;
     const revertGutter = parent.querySelector<HTMLElement>(".cm-merge-revert")!;
     const origEditorsRect = editors.getBoundingClientRect;
@@ -104,15 +105,26 @@ it("renders distinct SVG icons and labels for split chunk and row gutter control
     editors.getBoundingClientRect = () => new DOMRect(100, 40, 800, 300);
     revertGutter.getBoundingClientRect = () => new DOMRect(450, 40, 90, 300);
     try {
-      rowLine.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      leftRowLine.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      const rowButtons = parent.querySelectorAll<HTMLButtonElement>(".nr-row-ctl button");
-      expect(rowButtons).toHaveLength(2);
-      expect(rowButtons[0].getAttribute("aria-label")).toBe("이 줄을 오른쪽에 적용");
-      expect(rowButtons[1].getAttribute("aria-label")).toBe("이 줄을 왼쪽에 적용");
-      expect(rowButtons[0].querySelectorAll("svg path").length).toBe(2);
-      expect(chunkButtons[0].innerHTML).not.toBe(rowButtons[0].innerHTML);
+      const leftClickButtons = parent.querySelectorAll<HTMLButtonElement>(".nr-row-ctl button");
+      expect(leftClickButtons).toHaveLength(1);
+      expect(leftClickButtons[0].dataset.dir).toBe("ltr");
+      expect(leftClickButtons[0].getAttribute("aria-label")).toBe("이 줄을 오른쪽에 적용");
+      expect(leftClickButtons[0].querySelectorAll("svg path").length).toBe(2);
+      const ltrIconHtml = leftClickButtons[0].innerHTML;
+      expect(chunkButtons[0].innerHTML).not.toBe(ltrIconHtml);
       expect(parent.querySelector<HTMLElement>(".nr-row-ctl")!.style.left).toBe("395px");
+
+      rightRowLine.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const rightClickButtons = parent.querySelectorAll<HTMLButtonElement>(".nr-row-ctl button");
+      expect(rightClickButtons).toHaveLength(1);
+      expect(rightClickButtons[0].dataset.dir).toBe("rtl");
+      expect(rightClickButtons[0].getAttribute("aria-label")).toBe("이 줄을 왼쪽에 적용");
+      expect(rightClickButtons[0].querySelectorAll("svg path").length).toBe(2);
+      expect(rightClickButtons[0].innerHTML).not.toBe(ltrIconHtml);
+      expect(chunkButtons[1].innerHTML).not.toBe(rightClickButtons[0].innerHTML);
     } finally {
       editors.getBoundingClientRect = origEditorsRect;
       revertGutter.getBoundingClientRect = origGutterRect;

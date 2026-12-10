@@ -37,9 +37,11 @@ it.each(["split", "unified"] as const)("applies one changed row using the %s con
   try {
     ctrl.build(mode, left, right, diffLinesWith(left, right, NO_DIFF_OPTIONS), true);
     if (mode === "split") {
-      const rows = parent.querySelectorAll(".cm-merge-a .nr-modified-line");
-      rows[1].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      const leftRows = parent.querySelectorAll(".cm-merge-a .nr-modified-line");
+      leftRows[1].dispatchEvent(new MouseEvent("click", { bubbles: true }));
       const buttons = parent.querySelectorAll<HTMLButtonElement>(".nr-row-ctl button");
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0].dataset.dir).toBe("ltr");
       expect(buttons[0].parentElement?.hidden).toBe(false);
       buttons[0].click();
       expect(ctrl.getDocs().right.toString()).toBe("start\nfirst = new\nsecond = old\nend");
@@ -52,6 +54,31 @@ it.each(["split", "unified"] as const)("applies one changed row using the %s con
       document.querySelector<HTMLButtonElement>(".nr-unified-menu button")!.click();
       expect(ctrl.getDocs().right.toString()).toBe("start\nfirst = new\nsecond = old\nend");
     }
+    ctrl.undo();
+    expect(ctrl.getDocs().left.toString()).toBe(left);
+    expect(ctrl.getDocs().right.toString()).toBe(right);
+  } finally {
+    ctrl.destroy();
+    parent.remove();
+  }
+});
+
+it("applies one changed row from the right pane to the left in split mode", () => {
+  const parent = document.body.appendChild(document.createElement("div"));
+  const ctrl = new CompareController(parent, { fontSize: 13, collapseMinLines: 8, dark: false, phrases: {}, onChange: () => {} });
+  const left = "start\nfirst = old\nsecond = old\nend";
+  const right = "start\nfirst = new\nsecond = new\nend";
+  try {
+    ctrl.build("split", left, right, diffLinesWith(left, right, NO_DIFF_OPTIONS), true);
+    const rightRows = parent.querySelectorAll(".cm-merge-b .nr-modified-line");
+    rightRows[1].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const buttons = parent.querySelectorAll<HTMLButtonElement>(".nr-row-ctl button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].dataset.dir).toBe("rtl");
+    expect(buttons[0].parentElement?.hidden).toBe(false);
+    buttons[0].click();
+    expect(ctrl.getDocs().left.toString()).toBe("start\nfirst = old\nsecond = new\nend");
+    expect(buttons[0].parentElement?.hidden).toBe(true);
     ctrl.undo();
     expect(ctrl.getDocs().left.toString()).toBe(left);
     expect(ctrl.getDocs().right.toString()).toBe(right);
