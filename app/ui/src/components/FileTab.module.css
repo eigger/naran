@@ -7,6 +7,7 @@
 .headers { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--border); background: var(--bg-subtle); }
 .fileHeader { display: flex; align-items: center; gap: 6px; padding: 4px 10px; min-width: 0; }
 .fileHeader + .fileHeader { border-left: 1px solid var(--border); }
+.fileRole { flex: none; color: var(--fg-muted); font-size: 12px; }
 .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font-family: var(--font-mono); font-size: 12px; }
 .mini { height: 22px; padding: 0 4px; font-size: 12px; }
 .dot { color: var(--diff-mod-mark); }

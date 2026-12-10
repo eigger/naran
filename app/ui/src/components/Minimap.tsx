@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CompareController } from "../editor/compareController";
+import type { CompareController, Mode } from "../editor/compareController";
 import styles from "./Minimap.module.css";
 
 interface Props {
   ctrl: CompareController | null;
   /** Changes whenever chunks or geometry changed. */
   version: number;
+  mode: Mode;
 }
 
 /** Overview ruler: change positions for the whole file, a viewport thumb, click/drag to scroll. */
-export function Minimap({ ctrl, version }: Props) {
+export function Minimap({ ctrl, version, mode }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState({ top: 0, height: 1 });
   const markers = useMemo(() => ctrl?.markers() ?? [], [ctrl, version]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -53,7 +54,7 @@ export function Minimap({ ctrl, version }: Props) {
   };
 
   return (
-    <div ref={ref} className={styles.map} onMouseDown={onDown} aria-hidden="true">
+    <div ref={ref} className={`${styles.map} ${styles[mode]}`} onMouseDown={onDown} aria-hidden="true">
       {markers.map((m, i) => (
         <div
           key={i}

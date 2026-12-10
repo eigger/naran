@@ -8,7 +8,6 @@
   --bg-subtle: #f6f8fa;
   --bg-inset: #eff2f5;
   --bg-hover: #eaeef2;
-  --bg-active-line: #fff8c566;
   --border: #d0d7de;
   --fg-default: #1f2328;
   --fg-muted: #656d76;
@@ -26,6 +25,7 @@
   --diff-del-line: #ffebe9;
   --diff-del-word: #ffc1c0;
   --diff-mod-line: #fff8c5;
+  --diff-mod-word: #fae17d;
   --diff-mod-mark: #d4a72c;
   --diff-mod-fg: #735500;
   --fold-bg: #ddf4ff;
@@ -50,7 +50,6 @@
   --bg-subtle: #161b22;
   --bg-inset: #010409;
   --bg-hover: #21262d;
-  --bg-active-line: #bb800926;
   --border: #30363d;
   --fg-default: #e6edf3;
   --fg-muted: #8b949e;
@@ -68,6 +67,7 @@
   --diff-del-line: #25171c;
   --diff-del-word: #8e2a2e;
   --diff-mod-line: #2a2110;
+  --diff-mod-word: #654b16;
   --diff-mod-mark: #bb8009;
   --diff-mod-fg: #e3b341;
   --fold-bg: #121d2f;
