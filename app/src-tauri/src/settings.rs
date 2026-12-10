@@ -477,6 +477,7 @@ fn save_to(path: &Path, settings: &Settings) -> Result<(), Error> {
     naran_core::io::write_atomic(path, &json)
 }
 
+#[cfg(any(windows, test))]
 fn legacy_virtualized_data_dirs(local_app_data: &Path) -> Vec<PathBuf> {
     let packages_dir = local_app_data.join("Packages");
     let Ok(entries) = std::fs::read_dir(&packages_dir) else {
@@ -508,6 +509,7 @@ fn legacy_virtualized_data_dirs(local_app_data: &Path) -> Vec<PathBuf> {
 
 /// Detects whether writes to `real_dir` are still transparently redirected into `legacy_dir`
 /// (which happens if the running process is still virtualized by an older MSIX package).
+#[cfg(any(windows, test))]
 fn is_virtualized_pair(legacy_dir: &Path, real_dir: &Path) -> bool {
     if std::fs::create_dir_all(real_dir).is_err() {
         return true;
@@ -522,6 +524,7 @@ fn is_virtualized_pair(legacy_dir: &Path, real_dir: &Path) -> bool {
     redirected
 }
 
+#[cfg(any(windows, test))]
 fn rename_migrated(path: &Path) {
     let Some(mut name) = path.file_name().map(|n| n.to_os_string()) else {
         return;
@@ -532,6 +535,7 @@ fn rename_migrated(path: &Path) {
     let _ = std::fs::rename(path, target);
 }
 
+#[cfg(any(windows, test))]
 fn migrate_newer_json(legacy_path: &Path, real_path: &Path) {
     if !legacy_path.is_file() {
         return;
@@ -569,6 +573,7 @@ fn migrate_newer_json(legacy_path: &Path, real_path: &Path) {
     rename_migrated(legacy_path);
 }
 
+#[cfg(any(windows, test))]
 fn migrate_virtualized_dir(legacy_dir: &Path, real_dir: &Path) {
     if legacy_dir == real_dir || !legacy_dir.is_dir() {
         return;
@@ -956,9 +961,17 @@ mod tests {
         assert!(merged_recent.contains("l1") && merged_recent.contains("r1"));
 
         // Case 2: older legacy settings.json does NOT overwrite newer real settings.json, yet still marks migrated.
-        std::fs::write(&real_settings, r#"{"theme":"dark","diffLineTone":"minimal"}"#).unwrap();
+        std::fs::write(
+            &real_settings,
+            r#"{"theme":"dark","diffLineTone":"minimal"}"#,
+        )
+        .unwrap();
         set_mtime(&real_settings, newer);
-        std::fs::write(&legacy_settings, r#"{"theme":"light","diffLineTone":"vivid"}"#).unwrap();
+        std::fs::write(
+            &legacy_settings,
+            r#"{"theme":"light","diffLineTone":"vivid"}"#,
+        )
+        .unwrap();
         set_mtime(&legacy_settings, older);
 
         migrate_virtualized_dir(&legacy, &real);

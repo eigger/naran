@@ -296,6 +296,7 @@ pub fn clear() -> Result<(), Error> {
 
 /// Merges entries from a legacy virtualized `recent.json` into `real_path`, keeping newest-first
 /// deduplicated entries up to `MAX_ENTRIES`. Returns `true` when `legacy_path` existed on disk.
+#[cfg(any(windows, test))]
 pub(crate) fn merge_from(legacy_path: &Path, real_path: &Path) -> Result<bool, Error> {
     if !legacy_path.is_file() {
         return Ok(false);
@@ -565,7 +566,10 @@ mod tests {
         assert_eq!(merged[1].left, "e");
         assert_eq!(merged[2].left, "c");
         assert_eq!(
-            merged.iter().filter(|e| e.left == "a" && e.right == "b").count(),
+            merged
+                .iter()
+                .filter(|e| e.left == "a" && e.right == "b")
+                .count(),
             1
         );
     }
