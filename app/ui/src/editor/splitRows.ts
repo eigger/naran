@@ -9,6 +9,9 @@ export interface SplitRows {
   missing: MissingRange[];
 }
 
+// Half-open line ranges on both sides. A zero-length side is the insertion point for the other.
+export type AlignedLines = [fromA: number, toA: number, fromB: number, toB: number];
+
 export function lineIndex(doc: Text, pos: number): number {
   return pos > doc.length ? doc.lines : doc.lineAt(pos).number - 1;
 }
@@ -55,9 +58,22 @@ function related(a: string, b: string): boolean {
   return common > 0 && (common === as.size && common === bs.size || common >= 2 && common * 2 >= Math.max(as.size, bs.size));
 }
 
-export function splitRows(a: Text, b: Text, hunks: ArrayLike<number>, options: DiffOptions): [SplitRows, SplitRows] {
+export function splitRows(a: Text, b: Text, hunks: ArrayLike<number>, options: DiffOptions) {
   const left: SplitRows = { lines: [], missing: [] };
   const right: SplitRows = { lines: [], missing: [] };
+  const aligned: AlignedLines[] = [];
+  const record = (fromA: number, toA: number, fromB: number, toB: number) => {
+    const prev = aligned.at(-1);
+    const countA = toA - fromA;
+    const countB = toB - fromB;
+    if (prev && prev[1] === fromA && prev[3] === fromB &&
+        (prev[1] > prev[0]) === (countA > 0) && (prev[3] > prev[2]) === (countB > 0)) {
+      prev[1] = toA;
+      prev[3] = toB;
+    } else {
+      aligned.push([fromA, toA, fromB, toB]);
+    }
+  };
   const add = (side: SplitRows, from: number, to: number, kind: LineRange[2]) => {
     if (from >= to) return;
     const last = side.lines.at(-1);
@@ -73,6 +89,7 @@ export function splitRows(a: Text, b: Text, hunks: ArrayLike<number>, options: D
     while (ai < ae && bi < be) {
       const x = key(a, ai), y = key(b, bi);
       if (related(x, y)) {
+        record(ai, ai + 1, bi, bi + 1);
         add(left, ai, ++ai, "modified");
         add(right, bi, ++bi, "modified");
         continue;
@@ -84,26 +101,31 @@ export function splitRows(a: Text, b: Text, hunks: ArrayLike<number>, options: D
         if (bi + n < be && related(x, key(b, bi + n))) { skipB = n; break; }
       }
       if (skipA) {
+        record(ai, ai + skipA, bi, bi);
         add(left, ai, ai + skipA, "present");
         right.missing.push([bi, skipA]);
         ai += skipA;
       } else if (skipB) {
+        record(ai, ai, bi, bi + skipB);
         add(right, bi, bi + skipB, "present");
         left.missing.push([ai, skipB]);
         bi += skipB;
       } else {
+        record(ai, ai + 1, bi, bi + 1);
         add(left, ai, ++ai, "present");
         add(right, bi, ++bi, "present");
       }
     }
     if (ai < ae) {
+      record(ai, ae, bi, bi);
       add(left, ai, ae, "present");
       right.missing.push([bi, ae - ai]);
     }
     if (bi < be) {
+      record(ai, ai, bi, be);
       add(right, bi, be, "present");
       left.missing.push([ai, be - bi]);
     }
   }
-  return [left, right];
+  return { left, right, aligned };
 }
