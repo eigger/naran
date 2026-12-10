@@ -8,6 +8,7 @@ mod recent;
 mod settings;
 mod updater;
 mod watcher;
+mod window_state;
 
 use std::path::PathBuf;
 
@@ -31,6 +32,9 @@ fn reveal_window(window: &tauri::WebviewWindow, dark: bool) {
     };
     let _ = window.set_background_color(Some(color));
     if window.show().is_ok() {
+        window
+            .state::<window_state::WindowStateTracker>()
+            .apply_post_show(window);
         ready.0.store(true, std::sync::atomic::Ordering::SeqCst);
         let _ = window.set_focus();
     }
@@ -149,7 +153,12 @@ fn main() {
         .manage(updater::UpdateState::new(runtime_lock))
         .manage(commands::AppState::with_initial(initial))
         .manage(WindowReady::default())
-        .setup(|app| {
+        .manage(window_state::WindowStateTracker::new(!folder_window))
+        .setup(move |app| {
+            if let Some(window) = app.get_webview_window("main") {
+                app.state::<window_state::WindowStateTracker>()
+                    .restore_before_show(&window, folder_window);
+            }
             // If frontend loading fails or stalls, show the window after 10 seconds rather than
             // hang invisibly. Its backing color follows settings, but the page may be unstyled.
             // Normal startup reveals it as soon as the themed DOM commits.
@@ -182,6 +191,15 @@ fn main() {
             Ok(())
         })
         .manage(watcher::FileWatcher::default())
+        .on_window_event(|window, event| {
+            let ready = window
+                .state::<WindowReady>()
+                .0
+                .load(std::sync::atomic::Ordering::SeqCst);
+            window
+                .state::<window_state::WindowStateTracker>()
+                .on_window_event(window, event, ready);
+        })
         .invoke_handler(tauri::generate_handler![
             show_ready_window,
             commands::open_file,
