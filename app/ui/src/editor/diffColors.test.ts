@@ -84,3 +84,30 @@ it("highlights a matching property as modified and nearby new entries as present
     parent.remove();
   }
 });
+
+it("supports hiding the missing-lines label or box while preserving alignment and current-diff markers", () => {
+  const parent = document.body.appendChild(document.createElement("div"));
+  const ctrl = new CompareController(parent, { fontSize: 13, collapseMinLines: 8, dark: false, phrases: {}, onChange: () => {} });
+  try {
+    ctrl.build("split", "start\nleft only\nend", "start\nend", diffLinesWith("start\nleft only\nend", "start\nend", NO_DIFF_OPTIONS), true);
+    ctrl.goTo(0);
+
+    const gap = () => parent.querySelector<HTMLElement>(".cm-merge-b .nr-missing-lines");
+    expect(gap()?.textContent).toBe("No content on the right");
+    expect(gap()?.classList.contains("nr-missing-none")).toBe(false);
+    expect(parent.querySelectorAll(".nr-diff-gutter .nr-current-diff")).toHaveLength(2);
+
+    ctrl.setMissingLinesDisplay("box");
+    expect(gap()?.textContent).toBe("");
+    expect(gap()?.classList.contains("nr-missing-none")).toBe(false);
+    expect(parent.querySelectorAll(".nr-diff-gutter .nr-current-diff")).toHaveLength(2);
+
+    ctrl.setMissingLinesDisplay("none");
+    expect(gap()?.textContent).toBe("");
+    expect(gap()?.classList.contains("nr-missing-none")).toBe(true);
+    expect(parent.querySelectorAll(".nr-diff-gutter .nr-current-diff")).toHaveLength(2);
+  } finally {
+    ctrl.destroy();
+    parent.remove();
+  }
+});

@@ -135,6 +135,16 @@ describe("syntax highlighting setting", () => {
     await useStore.getState().updateSettings({ syntaxHighlight: true });
     expect(useStore.getState().settings.syntaxHighlight).toBe(true);
   });
+
+  it("persists missingLinesDisplay across none, box, and label modes", async () => {
+    expect(useStore.getState().settings.missingLinesDisplay).toBe("label");
+    await useStore.getState().updateSettings({ missingLinesDisplay: "box" });
+    expect(useStore.getState().settings.missingLinesDisplay).toBe("box");
+    await useStore.getState().updateSettings({ missingLinesDisplay: "none" });
+    expect(useStore.getState().settings.missingLinesDisplay).toBe("none");
+    await useStore.getState().updateSettings({ missingLinesDisplay: "label" });
+    expect(useStore.getState().settings.missingLinesDisplay).toBe("label");
+  });
 });
 
 describe("comparison options", () => {

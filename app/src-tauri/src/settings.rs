@@ -24,6 +24,15 @@ pub enum FileViewMode {
     Unified,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MissingLinesDisplay {
+    None,
+    Box,
+    #[default]
+    Label,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -59,6 +68,8 @@ pub struct Settings {
     pub show_whitespace: bool,
     /// File compare display option: color the text by language (on by default).
     pub syntax_highlight: bool,
+    /// Split view missing-lines gap appearance: `none` | `box` | `label`.
+    pub missing_lines_display: MissingLinesDisplay,
     pub auto_check_updates: bool,
 }
 
@@ -81,6 +92,7 @@ impl Default for Settings {
             ignore_blank_lines: false,
             show_whitespace: false,
             syntax_highlight: true,
+            missing_lines_display: MissingLinesDisplay::default(),
             auto_check_updates: true,
         }
     }
@@ -224,6 +236,16 @@ impl Settings {
             }
             None => false,
         });
+        take(
+            "missingLinesDisplay",
+            &mut |v| match MissingLinesDisplay::deserialize(v) {
+                Ok(display) => {
+                    out.missing_lines_display = display;
+                    true
+                }
+                Err(_) => false,
+            },
+        );
         take("autoCheckUpdates", &mut |v| match v.as_bool() {
             Some(b) => {
                 out.auto_check_updates = b;
@@ -483,6 +505,32 @@ mod tests {
         let path = dir.path().join("settings.json");
         let saved = Settings {
             syntax_highlight: false,
+            ..Settings::default()
+        };
+        save_to(&path, &saved).unwrap();
+        assert_eq!(load_from(&path), saved);
+    }
+
+    #[test]
+    fn missing_lines_display_round_trip_and_wrong_type() {
+        assert_eq!(
+            Settings::default().missing_lines_display,
+            MissingLinesDisplay::Label
+        );
+        let (s, lossy) = Settings::from_value(&serde_json::json!({"missingLinesDisplay": "none"}));
+        assert!(!lossy);
+        assert_eq!(s.missing_lines_display, MissingLinesDisplay::None);
+        let (s, lossy) = Settings::from_value(&serde_json::json!({"missingLinesDisplay": "box"}));
+        assert!(!lossy);
+        assert_eq!(s.missing_lines_display, MissingLinesDisplay::Box);
+        let (s, lossy) = Settings::from_value(&serde_json::json!({"missingLinesDisplay": "off"}));
+        assert!(lossy);
+        assert_eq!(s.missing_lines_display, MissingLinesDisplay::Label);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let saved = Settings {
+            missing_lines_display: MissingLinesDisplay::Box,
             ..Settings::default()
         };
         save_to(&path, &saved).unwrap();

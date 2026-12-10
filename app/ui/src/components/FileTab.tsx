@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { hasForeignMod, isMod } from "../platform";
 import { api, events } from "../ipc/api";
-import type { CompareResult, DiffOptions, FileContent, LineEnding } from "../ipc/types";
+import type { CompareResult, DiffOptions, FileContent, LineEnding, MissingLinesDisplay } from "../ipc/types";
 import { sameDiffOptions } from "../editor/diffOptions";
 import { CompareController, type CompareSnapshot, type CopyDir, type Mode } from "../editor/compareController";
 import { fileTabHandles, recompareHandles, useStore, type Tab } from "../store";
@@ -71,6 +71,7 @@ export function FileTab({ tab, active }: Props) {
   const collapseMin = useStore((s) => s.settings.collapseMinLines);
   const showWhitespace = useStore((s) => s.settings.showWhitespace);
   const syntax = useStore((s) => s.settings.syntaxHighlight);
+  const missingLinesDisplay = useStore((s) => s.settings.missingLinesDisplay);
   const updateSettings = useStore((s) => s.updateSettings);
   const { setDirty, setMode: storeSetMode, setDiffOptions, toast, askConfirm, askDirty } = useStore.getState();
 
@@ -131,8 +132,8 @@ export function FileTab({ tab, active }: Props) {
   modeRef.current = tab.mode;
   const optionsRef = useRef<DiffOptions>(tab.options);
   optionsRef.current = tab.options;
-  const settingsRef = useRef({ fontSize, collapseMin, dark, lang, showWhitespace, syntax });
-  settingsRef.current = { fontSize, collapseMin, dark, lang, showWhitespace, syntax };
+  const settingsRef = useRef({ fontSize, collapseMin, dark, lang, showWhitespace, syntax, missingLinesDisplay });
+  settingsRef.current = { fontSize, collapseMin, dark, lang, showWhitespace, syntax, missingLinesDisplay };
   const [langName, setLangName] = useState<string | null>(null);
 
   // --- Controller lifetime ------------------------------------------------------------------
@@ -145,6 +146,7 @@ export function FileTab({ tab, active }: Props) {
       dark: s.dark,
       showWhitespace: s.showWhitespace,
       syntax: s.syntax,
+      missingLinesDisplay: s.missingLinesDisplay,
       onRediffFailed: () => toast(useStore.getState().t("options.rediffFailed"), "error"),
       onStaleBlocked: () => toast(useStore.getState().t("options.rediffWait")),
       rediff: (left, right, options) => api.diffText(left, right, options),
@@ -217,6 +219,9 @@ export function FileTab({ tab, active }: Props) {
   useEffect(() => {
     ctrl?.setShowWhitespace(showWhitespace);
   }, [ctrl, showWhitespace, phase]);
+  useEffect(() => {
+    ctrl?.setMissingLinesDisplay(missingLinesDisplay);
+  }, [ctrl, missingLinesDisplay, phase]);
   useEffect(() => {
     ctrl?.setSyntax(syntax);
   }, [ctrl, syntax]);
@@ -790,6 +795,20 @@ export function FileTab({ tab, active }: Props) {
           items={[
             { key: "showWhitespace", label: t("options.showWhitespace"), hint: t("options.showWhitespaceTitle"), checked: showWhitespace },
             { key: "syntaxHighlight", label: t("options.syntax"), hint: t("options.syntaxTitle"), checked: syntax },
+          ]}
+          radioGroups={[
+            {
+              key: "missingLinesDisplay",
+              label: t("options.missingLines"),
+              hint: t("options.missingLinesTitle"),
+              value: missingLinesDisplay,
+              choices: [
+                { value: "none", label: t("options.missingLines.none") },
+                { value: "box", label: t("options.missingLines.box") },
+                { value: "label", label: t("options.missingLines.label") },
+              ],
+              onChange: (value) => void updateSettings({ missingLinesDisplay: value as MissingLinesDisplay }),
+            },
           ]}
           onToggle={(key) =>
             void updateSettings(key === "syntaxHighlight" ? { syntaxHighlight: !syntax } : { showWhitespace: !showWhitespace })
