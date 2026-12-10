@@ -5,7 +5,7 @@
 .row { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
 .label { width: 48px; color: var(--fg-muted); }
 .path { flex: 1; min-width: 0; font-family: var(--font-mono); height: 32px; }
-.actions { display: flex; justify-content: flex-end; margin-top: 20px; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .recent { margin-top: 28px; border-top: 1px solid var(--border); padding-top: 16px; }
 .recentHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .recentHead h2 { margin: 0; font-size: 14px; font-weight: 600; }

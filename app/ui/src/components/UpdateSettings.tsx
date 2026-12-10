@@ -62,22 +62,35 @@ export function UpdateSettings() {
   const { status, available, error, selfUpdate } = useUpdate();
   const [version, setVersion] = useState("");
   useEffect(() => { if (inTauri) void getVersion().then(setVersion).catch(console.error); }, []);
-  return <div>
-    <h3>{t("update.title")}</h3>
-    <p>{t("update.installed")}: {version || "—"}</p>
-    <label><input type="checkbox" checked={settings.autoCheckUpdates} onChange={(e) => void updateSettings({ autoCheckUpdates: e.target.checked })} /> {t("update.auto")}</label>
-    <p><button className="btn" disabled={!inTauri || status === "checking" || status === "installing"} onClick={() => void startUpdateCheck(true)}>{t("update.check")}</button></p>
-    {status === "checking" && <p role="status">{t("update.checking")}</p>}
-    {status === "current" && <p role="status">{t("update.current")}</p>}
-    {status === "error" && <p role="alert">{t("update.error")} {error}</p>}
+  return <section className={styles.section}>
+    <h3 className={styles.sectionTitle}>{t("update.title")}</h3>
+    <p className={styles.sectionMeta}>{t("update.installed")}: {version || "—"}</p>
+    <label className={styles.checkRow}>
+      <input type="checkbox" checked={settings.autoCheckUpdates} onChange={(e) => void updateSettings({ autoCheckUpdates: e.target.checked })} />
+      {t("update.auto")}
+    </label>
+    <div className={styles.sectionRow}>
+      <button className="btn" disabled={!inTauri || status === "checking" || status === "installing"} onClick={() => void startUpdateCheck(true)}>{t("update.check")}</button>
+    </div>
+    {status === "checking" && <p role="status" className={styles.sectionHint}>{t("update.checking")}</p>}
+    {status === "current" && <p role="status" className={styles.sectionHint}>{t("update.current")}</p>}
+    {status === "error" && <p role="alert" className={styles.sectionAlert}>{t("update.error")} {error}</p>}
     {available && !selfUpdate && <>
-      <p>{t("update.available", { version: available })}</p>
-      <p>{t("update.package")} <button className="btn" onClick={() => void invoke("open_releases_page").catch((e) => useUpdate.setState({ status: "error", error: String(e) }))}>{t("update.releases")}</button></p>
+      <p className={styles.sectionHint}>{t("update.available", { version: available })}</p>
+      <div className={styles.sectionRow}>
+        <span className={styles.sectionHint}>{t("update.package")}</span>
+        <button className="btn" onClick={() => void invoke("open_releases_page").catch((e) => useUpdate.setState({ status: "error", error: String(e) }))}>{t("update.releases")}</button>
+      </div>
     </>}
-    {available && selfUpdate && <p>{t("update.available", { version: available })} <button className="btn primary" disabled={status === "checking" || status === "installing"} onClick={() => void installUpdate()}>{t("update.install")}</button></p>}
-    {status === "dirty" && <p role="alert">{t("update.dirty")}</p>}
-    {status === "other" && <p role="alert">{t("update.other")}</p>}
-  </div>;
+    {available && selfUpdate && (
+      <div className={styles.sectionRow}>
+        <span>{t("update.available", { version: available })}</span>
+        <button className="btn primary" disabled={status === "checking" || status === "installing"} onClick={() => void installUpdate()}>{t("update.install")}</button>
+      </div>
+    )}
+    {status === "dirty" && <p role="alert" className={styles.sectionAlert}>{t("update.dirty")}</p>}
+    {status === "other" && <p role="alert" className={styles.sectionAlert}>{t("update.other")}</p>}
+  </section>;
 }
 
 export function UpdateOverlay() {

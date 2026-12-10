@@ -121,12 +121,21 @@ function SettingsPanel({ titleId }: { titleId: string }) {
         <input id={`${id}-collapse`} className="input" type="number" min={3} max={1000} value={settings.collapseMinLines}
           onChange={(e) => void update({ collapseMinLines: clamp(+e.target.value, 3, 1000) })} />
         <label htmlFor={`${id}-exclude`}>{t("settings.exclude")}</label>
-        <input id={`${id}-exclude`} className="input" value={exclude} onChange={(e) => setExclude(e.target.value)} onBlur={commitExclude} />
+        <input
+          id={`${id}-exclude`}
+          className="input"
+          value={exclude}
+          onChange={(e) => setExclude(e.target.value)}
+          onBlur={commitExclude}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) commitExclude();
+          }}
+        />
       </div>
       <FinderSettings />
       <UpdateSettings />
       <div className={styles.actions}>
-        <button className="btn primary" onClick={() => { commitExclude(); close(); }}>{t("common.close")}</button>
+        <button className="btn" onClick={() => { commitExclude(); close(); }}>{t("common.close")}</button>
       </div>
     </>
   );

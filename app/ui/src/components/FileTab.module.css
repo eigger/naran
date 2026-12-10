@@ -11,6 +11,7 @@
 .headers { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-bottom: 1px solid var(--border); background: var(--bg-subtle); }
 .splitHeaders { grid-template-columns: minmax(0, 1fr) 90px minmax(0, 1fr) 14px; }
 .headerGutter { display: flex; align-items: center; justify-content: center; border-inline: 1px solid var(--border); }
+.swapBtn { width: 22px !important; height: 22px; }
 .headerMinimap { border-left: 1px solid var(--border); }
 .fileHeader { display: flex; align-items: center; gap: 6px; padding: 4px 10px; min-width: 0; }
 .headers:not(.splitHeaders) .fileHeader + .fileHeader { border-left: 1px solid var(--border); }

@@ -3,9 +3,16 @@
 .modal { color: inherit; max-height: calc(100% - 32px); overflow-y: auto; }
 .modal::backdrop { background: var(--overlay); }
 .dialog h2 { margin: 0 0 8px; font-size: 16px; }
-.dialog p { margin: 0 0 16px; line-height: 1.5; }
+.dialog > p { margin: 0 0 16px; line-height: 1.5; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .form { display: grid; grid-template-columns: 1fr 1.2fr; gap: 10px 12px; align-items: center; margin-top: 12px; }
+.section { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.sectionTitle { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.sectionMeta { margin: 0 0 8px; color: var(--fg-muted); }
+.sectionRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.sectionHint { margin: 8px 0 0; color: var(--fg-muted); font-size: 12px; line-height: 1.5; }
+.sectionAlert { margin: 8px 0 0; color: var(--danger); font-size: 12px; line-height: 1.5; }
+.checkRow { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; margin-bottom: 8px; }
 .toasts { position: fixed; right: 16px; bottom: 36px; display: flex; flex-direction: column; gap: 8px; z-index: 200; }
 .toast { max-width: 420px; padding: 8px 12px; background: var(--fg-default); color: var(--bg-canvas); border-radius: var(--radius); box-shadow: var(--shadow); cursor: pointer; overflow-wrap: anywhere; }
 .error { background: var(--danger); color: #fff; }

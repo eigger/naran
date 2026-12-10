@@ -14,10 +14,12 @@ import {
   IconArrowUp,
   IconChevronDown,
   IconChevronRight,
+  IconClose,
   IconCollapseAll,
   IconExpandAll,
   IconFile,
   IconFolder,
+  IconSwap,
 } from "./Icons";
 import styles from "./FolderTab.module.css";
 
@@ -232,6 +234,7 @@ export function FolderTab({ tab }: Props) {
     }
   };
 
+  const patternsDirty = draftPatterns !== patterns;
   const activeIndex = useMemo(
     () => (selected ? rows.findIndex((row) => row.node.path === selected) : -1),
     [rows, selected],
@@ -244,10 +247,10 @@ export function FolderTab({ tab }: Props) {
       <div className={`${styles.row} ${styles.head}`} role="row">
         <span role="columnheader">{t(filesOnly ? "folder.col.path" : "folder.col.name")}</span>
         <span role="columnheader" className={styles.num}>{t("folder.col.left")}</span>
-        <span role="columnheader" />
+        <span role="columnheader">{t("folder.col.modified")}</span>
         <span role="columnheader">{t("folder.col.status")}</span>
         <span role="columnheader" className={styles.num}>{t("folder.col.right")}</span>
-        <span role="columnheader" />
+        <span role="columnheader">{t("folder.col.modified")}</span>
       </div>
     </div>
   );
@@ -276,15 +279,55 @@ export function FolderTab({ tab }: Props) {
                 applyPatterns(draftPatterns);
               }
             }} />
-          <button className="btn" onClick={() => applyPatterns(draftPatterns)}>{t("folder.applyPatterns")}</button>
+          <button className={`btn ${patternsDirty ? "active" : ""}`} onClick={() => applyPatterns(draftPatterns)}>{t("folder.applyPatterns")}</button>
           {model.running ? (
             <button className="btn" onClick={cancel}>{t("folder.cancel")}</button>
           ) : (
             <button className="btn" onClick={() => void start()}>{t("folder.rescan")}</button>
           )}
+          <button
+            className="btn icon"
+            disabled={tab.left === tab.right}
+            onClick={() => useStore.getState().swapTabSides(tab.id)}
+            aria-label={t("toolbar.swap")}
+            title={t("toolbar.swap")}
+          >
+            <IconSwap size={14} />
+          </button>
         </div>
         <div className={styles.viewControls}>
-          <input ref={searchRef} className={`input ${styles.search}`} aria-label={searchLabel} title={formatShortcuts(`${searchLabel} (Ctrl+F)`)} placeholder={searchLabel} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <div className={styles.searchWrap}>
+            <input
+              ref={searchRef}
+              className={`input ${styles.search} ${query ? styles.searchHasClear : ""}`}
+              aria-label={searchLabel}
+              title={formatShortcuts(`${searchLabel} (Ctrl+F)`)}
+              placeholder={searchLabel}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && query && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setQuery("");
+                }
+              }}
+            />
+            {query && (
+              <button
+                type="button"
+                className={styles.clearSearch}
+                onClick={() => {
+                  setQuery("");
+                  searchRef.current?.focus();
+                }}
+                aria-label={t("folder.clearSearch")}
+                title={t("folder.clearSearch")}
+              >
+                <IconClose size={12} />
+              </button>
+            )}
+          </div>
           <button className="btn icon" onClick={() => moveDifference(-1)} aria-label={t("toolbar.prev")} title={t("toolbar.prev")}><IconArrowUp size={14} /></button>
           <button className="btn icon" onClick={() => moveDifference(1)} aria-label={t("toolbar.next")} title={t("toolbar.next")}><IconArrowDown size={14} /></button>
           <label className={styles.check} title={t("folder.verifyContents.tip")}>
