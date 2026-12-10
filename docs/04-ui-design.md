@@ -109,10 +109,12 @@ GitHub의 diff 색감을 기준으로, 라이트/다크 모드에서 모두 대�
 
 | 토큰 | 용도 | 라이트 (초안) | 다크 (초안) |
 |---|---|---|---|
-| `diff-add-line` | 추가된 줄 배경 | `#E6FFEC` | `#12261E` |
+| `diff-add-line` | 추가된 줄 배경 | `#F2FCF4` | `#101D1A` |
 | `diff-add-word` | 추가된 단어 강조 | `#ABF2BC` | `#1F6F3A` |
-| `diff-del-line` | 삭제된 줄 배경 | `#FFEBE9` | `#25171C` |
+| `diff-del-line` | 삭제된 줄 배경 | `#FDF4F3` | `#1B1419` |
 | `diff-del-word` | 삭제된 단어 강조 | `#FFC1C0` | `#8E2A2E` |
+| `diff-mod-line` | 수정된 줄 배경 | `#FEFCE8` | `#1C1913` |
+| `diff-mod-word` | 수정된 단어 강조 | `#FAE17D` | `#654B16` |
 | `diff-mod-mark` | 변경 표시(미니맵, 폴더) | `#D4A72C` | `#BB8009` |
 | `fold-bg` | 접힌 구간 | `#DDF4FF` | `#121D2F` |
 | `syn-*` (keyword, string, number, comment, function, type, property, tag, punct, meta) | 문법 강조 글자색 | GitHub Light 계열 (`#CF222E`, `#0A3069` 등) | GitHub Dark 계열 (`#FF7B72`, `#A5D6FF` 등) |
