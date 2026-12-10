@@ -87,8 +87,13 @@ export function App() {
     keep(events.onFolderResult((e) => dispatchFolderEvent(e)));
     keep(events.onFolderProgress((p) => dispatchFolderEvent({ ...p, type: "progress" })));
     keep(guardWindowClose(() => useStore.getState().tryCloseAll()));
+    const onFocus = () => {
+      if (!useStore.getState().dialog) void useStore.getState().loadSettings();
+    };
+    window.addEventListener("focus", onFocus);
     return () => {
       disposed = true;
+      window.removeEventListener("focus", onFocus);
       unlisten.forEach((u) => u());
     };
   }, []);

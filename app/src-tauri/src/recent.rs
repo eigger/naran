@@ -294,6 +294,30 @@ pub fn clear() -> Result<(), Error> {
     modify(&recent_path(), |_| Vec::new())
 }
 
+/// Merges entries from a legacy virtualized `recent.json` into `real_path`, keeping newest-first
+/// deduplicated entries up to `MAX_ENTRIES`. Returns `true` when `legacy_path` existed on disk.
+pub(crate) fn merge_from(legacy_path: &Path, real_path: &Path) -> Result<bool, Error> {
+    if !legacy_path.is_file() {
+        return Ok(false);
+    }
+    let legacy_entries = read_list(legacy_path)?;
+    if !legacy_entries.is_empty() {
+        modify(real_path, |mut existing| {
+            existing.extend(legacy_entries);
+            existing.sort_by_key(|e| std::cmp::Reverse(e.opened_ms));
+            let mut out: Vec<RecentEntry> = Vec::new();
+            for entry in existing {
+                if !out.iter().any(|e| same_entry(e, &entry)) {
+                    out.push(entry);
+                }
+            }
+            out.truncate(MAX_ENTRIES);
+            out
+        })?;
+    }
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -507,6 +531,42 @@ mod tests {
         assert_eq!(
             existing(vec![here.clone(), gone, here]),
             [true, false, true]
+        );
+    }
+
+    #[test]
+    fn merge_from_combines_and_deduplicates_newest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("legacy").join("recent.json");
+        let real = dir.path().join("real").join("recent.json");
+
+        assert!(!merge_from(&legacy, &real).unwrap());
+        assert!(!real.exists());
+
+        record_at(&real, RecentKind::File, "a".into(), "b".into(), 10).unwrap();
+        record_at(&real, RecentKind::File, "c".into(), "d".into(), 20).unwrap();
+        record_at(&legacy, RecentKind::File, "a".into(), "b".into(), 30).unwrap();
+        record_at(&legacy, RecentKind::Folder, "e".into(), "f".into(), 25).unwrap();
+        for i in 0..MAX_ENTRIES as u64 {
+            record_at(
+                &legacy,
+                RecentKind::File,
+                format!("old-{i}"),
+                "r".into(),
+                i + 1,
+            )
+            .unwrap();
+        }
+
+        assert!(merge_from(&legacy, &real).unwrap());
+        let merged = read_list(&real).unwrap();
+        assert_eq!(merged.len(), MAX_ENTRIES);
+        assert_eq!((merged[0].left.as_str(), merged[0].opened_ms), ("a", 30));
+        assert_eq!(merged[1].left, "e");
+        assert_eq!(merged[2].left, "c");
+        assert_eq!(
+            merged.iter().filter(|e| e.left == "a" && e.right == "b").count(),
+            1
         );
     }
 }

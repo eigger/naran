@@ -477,6 +477,141 @@ fn save_to(path: &Path, settings: &Settings) -> Result<(), Error> {
     naran_core::io::write_atomic(path, &json)
 }
 
+fn legacy_virtualized_data_dirs(local_app_data: &Path) -> Vec<PathBuf> {
+    let packages_dir = local_app_data.join("Packages");
+    let Ok(entries) = std::fs::read_dir(&packages_dir) else {
+        return Vec::new();
+    };
+    let mut dirs = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name
+            .get(..6)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("Naran_"))
+        {
+            continue;
+        }
+        let candidate = path.join("LocalCache").join("Roaming").join("Naran");
+        if candidate.is_dir() {
+            dirs.push(candidate);
+        }
+    }
+    dirs.sort();
+    dirs
+}
+
+/// Detects whether writes to `real_dir` are still transparently redirected into `legacy_dir`
+/// (which happens if the running process is still virtualized by an older MSIX package).
+fn is_virtualized_pair(legacy_dir: &Path, real_dir: &Path) -> bool {
+    if std::fs::create_dir_all(real_dir).is_err() {
+        return true;
+    }
+    let probe_name = format!(".naran-vfs-probe-{}", std::process::id());
+    let probe_path = real_dir.join(&probe_name);
+    if std::fs::write(&probe_path, b"").is_err() {
+        return true;
+    }
+    let redirected = legacy_dir.join(&probe_name).exists();
+    let _ = std::fs::remove_file(&probe_path);
+    redirected
+}
+
+fn rename_migrated(path: &Path) {
+    let Some(mut name) = path.file_name().map(|n| n.to_os_string()) else {
+        return;
+    };
+    name.push(".migrated");
+    let target = path.with_file_name(name);
+    let _ = std::fs::remove_file(&target);
+    let _ = std::fs::rename(path, target);
+}
+
+fn migrate_newer_json(legacy_path: &Path, real_path: &Path) {
+    if !legacy_path.is_file() {
+        return;
+    }
+    let Ok(bytes) = std::fs::read(legacy_path) else {
+        return;
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return;
+    };
+    if serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).is_err() {
+        return;
+    }
+    let should_copy = if !real_path.exists() {
+        true
+    } else {
+        match (
+            std::fs::metadata(legacy_path).and_then(|m| m.modified()),
+            std::fs::metadata(real_path).and_then(|m| m.modified()),
+        ) {
+            (Ok(lm), Ok(rm)) => lm > rm,
+            _ => false,
+        }
+    };
+    if should_copy {
+        if let Some(dir) = real_path.parent() {
+            if std::fs::create_dir_all(dir).is_err() {
+                return;
+            }
+        }
+        if naran_core::io::write_atomic(real_path, &bytes).is_err() {
+            return;
+        }
+    }
+    rename_migrated(legacy_path);
+}
+
+fn migrate_virtualized_dir(legacy_dir: &Path, real_dir: &Path) {
+    if legacy_dir == real_dir || !legacy_dir.is_dir() {
+        return;
+    }
+    let files = ["settings.json", "recent.json", "window-state.json"];
+    if !files.iter().any(|name| legacy_dir.join(name).is_file()) {
+        return;
+    }
+    if is_virtualized_pair(legacy_dir, real_dir) {
+        return;
+    }
+    let _lock = lock_beside(&real_dir.join("settings.json"), "settings.lock").ok();
+    migrate_newer_json(
+        &legacy_dir.join("settings.json"),
+        &real_dir.join("settings.json"),
+    );
+    migrate_newer_json(
+        &legacy_dir.join("window-state.json"),
+        &real_dir.join("window-state.json"),
+    );
+    let legacy_recent = legacy_dir.join("recent.json");
+    if crate::recent::merge_from(&legacy_recent, &real_dir.join("recent.json")).is_ok_and(|did| did)
+    {
+        rename_migrated(&legacy_recent);
+    }
+}
+
+/// Performs a one-time idempotent migration from any legacy MSIX virtualized
+/// `%LOCALAPPDATA%\Packages\Naran_*\LocalCache\Roaming\Naran` folder into `%APPDATA%\Naran`.
+pub fn migrate_legacy_virtualized_data() {
+    #[cfg(windows)]
+    {
+        let Some(local_app_data) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())
+        else {
+            return;
+        };
+        let real_dir = data_dir();
+        for legacy_dir in legacy_virtualized_data_dirs(&PathBuf::from(local_app_data)) {
+            migrate_virtualized_dir(&legacy_dir, &real_dir);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -712,5 +847,149 @@ mod tests {
         .sanitized();
         assert_eq!((s.font_size, s.collapse_min_lines), (28, 3));
         assert_eq!(s.theme, "system");
+    }
+
+    #[test]
+    fn legacy_virtualized_data_dirs_finds_matching_naran_packages() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = dir.path();
+        let matching = local
+            .join("Packages")
+            .join("Naran_xd0j7fpkpfdkw")
+            .join("LocalCache")
+            .join("Roaming")
+            .join("Naran");
+        let lower_matching = local
+            .join("Packages")
+            .join("naran_other")
+            .join("LocalCache")
+            .join("Roaming")
+            .join("Naran");
+        let unrelated = local
+            .join("Packages")
+            .join("OtherApp_123")
+            .join("LocalCache")
+            .join("Roaming")
+            .join("Naran");
+        let missing_inner = local.join("Packages").join("Naran_empty");
+        std::fs::create_dir_all(&matching).unwrap();
+        std::fs::create_dir_all(&lower_matching).unwrap();
+        std::fs::create_dir_all(&unrelated).unwrap();
+        std::fs::create_dir_all(&missing_inner).unwrap();
+
+        let mut expected = vec![matching, lower_matching];
+        expected.sort();
+        assert_eq!(legacy_virtualized_data_dirs(local), expected);
+    }
+
+    #[test]
+    fn migrate_virtualized_dir_copies_when_missing_or_newer_and_renames_legacy() {
+        use std::time::{Duration, SystemTime};
+
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("legacy");
+        let real = dir.path().join("real");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::create_dir_all(&real).unwrap();
+
+        let now = SystemTime::now();
+        let older = now - Duration::from_secs(120);
+        let newer = now - Duration::from_secs(10);
+
+        let set_mtime = |path: &Path, time: SystemTime| {
+            let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+            file.set_modified(time).unwrap();
+        };
+
+        // Case 1: legacy settings.json is newer than real -> copied; window-state.json missing in real -> copied;
+        // real recent.json & legacy recent.json -> merged.
+        let legacy_settings = legacy.join("settings.json");
+        let real_settings = real.join("settings.json");
+        std::fs::write(
+            &real_settings,
+            r#"{"theme":"light","missingLinesDisplay":"label"}"#,
+        )
+        .unwrap();
+        set_mtime(&real_settings, older);
+        std::fs::write(
+            &legacy_settings,
+            r#"{"theme":"dark","missingLinesDisplay":"none"}"#,
+        )
+        .unwrap();
+        set_mtime(&legacy_settings, newer);
+
+        let legacy_win = legacy.join("window-state.json");
+        let real_win = real.join("window-state.json");
+        std::fs::write(
+            &legacy_win,
+            r#"{"x":10,"y":20,"width":1000,"height":700,"maximized":false}"#,
+        )
+        .unwrap();
+
+        let legacy_recent = legacy.join("recent.json");
+        let real_recent = real.join("recent.json");
+        std::fs::write(
+            &real_recent,
+            r#"{"version":1,"entries":[{"kind":"file","left":"r1","right":"r2","openedMs":10}]}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            &legacy_recent,
+            r#"{"version":1,"entries":[{"kind":"file","left":"l1","right":"l2","openedMs":30}]}"#,
+        )
+        .unwrap();
+
+        migrate_virtualized_dir(&legacy, &real);
+
+        let loaded = load_from(&real_settings);
+        assert_eq!(loaded.theme, "dark");
+        assert_eq!(loaded.missing_lines_display, MissingLinesDisplay::None);
+        assert!(real_win.is_file());
+        assert!(!legacy_settings.exists());
+        assert!(legacy.join("settings.json.migrated").is_file());
+        assert!(!legacy_win.exists());
+        assert!(legacy.join("window-state.json.migrated").is_file());
+        assert!(!legacy_recent.exists());
+        assert!(legacy.join("recent.json.migrated").is_file());
+
+        let merged_recent = std::fs::read_to_string(&real_recent).unwrap();
+        assert!(merged_recent.contains("l1") && merged_recent.contains("r1"));
+
+        // Case 2: older legacy settings.json does NOT overwrite newer real settings.json, yet still marks migrated.
+        std::fs::write(&real_settings, r#"{"theme":"dark","diffLineTone":"minimal"}"#).unwrap();
+        set_mtime(&real_settings, newer);
+        std::fs::write(&legacy_settings, r#"{"theme":"light","diffLineTone":"vivid"}"#).unwrap();
+        set_mtime(&legacy_settings, older);
+
+        migrate_virtualized_dir(&legacy, &real);
+        let after = load_from(&real_settings);
+        assert_eq!(after.theme, "dark");
+        assert_eq!(after.diff_line_tone, DiffLineTone::Minimal);
+        assert!(!legacy_settings.exists());
+        assert!(legacy.join("settings.json.migrated").is_file());
+
+        // Case 3: calling again is a no-op.
+        migrate_virtualized_dir(&legacy, &real);
+        assert_eq!(load_from(&real_settings).theme, "dark");
+    }
+
+    #[test]
+    fn migrate_virtualized_dir_skips_corrupt_legacy_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("legacy");
+        let real = dir.path().join("real");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::create_dir_all(&real).unwrap();
+
+        let real_settings = real.join("settings.json");
+        std::fs::write(&real_settings, r#"{"theme":"dark"}"#).unwrap();
+        let legacy_settings = legacy.join("settings.json");
+        std::fs::write(&legacy_settings, "{not json").unwrap();
+
+        migrate_virtualized_dir(&legacy, &real);
+
+        assert_eq!(load_from(&real_settings).theme, "dark");
+        assert!(legacy_settings.is_file());
+        assert!(!legacy.join("settings.json.migrated").exists());
     }
 }
