@@ -145,6 +145,16 @@ describe("syntax highlighting setting", () => {
     await useStore.getState().updateSettings({ missingLinesDisplay: "label" });
     expect(useStore.getState().settings.missingLinesDisplay).toBe("label");
   });
+
+  it("persists diffLineTone across soft, vivid, and minimal modes", async () => {
+    expect(useStore.getState().settings.diffLineTone).toBe("soft");
+    await useStore.getState().updateSettings({ diffLineTone: "vivid" });
+    expect(useStore.getState().settings.diffLineTone).toBe("vivid");
+    await useStore.getState().updateSettings({ diffLineTone: "minimal" });
+    expect(useStore.getState().settings.diffLineTone).toBe("minimal");
+    await useStore.getState().updateSettings({ diffLineTone: "soft" });
+    expect(useStore.getState().settings.diffLineTone).toBe("soft");
+  });
 });
 
 describe("comparison options", () => {

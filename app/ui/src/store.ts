@@ -81,6 +81,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showWhitespace: false,
   syntaxHighlight: true,
   missingLinesDisplay: "label",
+  diffLineTone: "soft",
   autoCheckUpdates: true,
 };
 

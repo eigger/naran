@@ -59,6 +59,12 @@ button, input, select { font: inherit; color: inherit; }
   background-color: var(--diff-del-line) !important;
   box-shadow: inset 3px 0 var(--danger);
 }
+:root[data-diff-tone="minimal"] .cm-changedLine,
+:root[data-diff-tone="minimal"] .cm-mergeView .cm-line.nr-present-line,
+:root[data-diff-tone="minimal"] .cm-mergeView .cm-line.nr-modified-line,
+:root[data-diff-tone="minimal"] .cm-deletedChunk:has(.cm-deletedLine) {
+  background-color: transparent !important;
+}
 .cm-changedText, .cm-deletedChunk .cm-deletedText { background: var(--diff-word, var(--diff-add-word)) !important; }
 .cm-mergeView .cm-changedText { background: var(--diff-word, transparent) !important; }
 .nr-missing-lines {

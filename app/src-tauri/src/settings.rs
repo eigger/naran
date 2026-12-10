@@ -33,6 +33,15 @@ pub enum MissingLinesDisplay {
     Label,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DiffLineTone {
+    #[default]
+    Soft,
+    Vivid,
+    Minimal,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -70,6 +79,8 @@ pub struct Settings {
     pub syntax_highlight: bool,
     /// Split view missing-lines gap appearance: `none` | `box` | `label`.
     pub missing_lines_display: MissingLinesDisplay,
+    /// Whole-line diff background intensity: `soft` | `vivid` | `minimal`.
+    pub diff_line_tone: DiffLineTone,
     pub auto_check_updates: bool,
 }
 
@@ -93,6 +104,7 @@ impl Default for Settings {
             show_whitespace: false,
             syntax_highlight: true,
             missing_lines_display: MissingLinesDisplay::default(),
+            diff_line_tone: DiffLineTone::default(),
             auto_check_updates: true,
         }
     }
@@ -241,6 +253,16 @@ impl Settings {
             &mut |v| match MissingLinesDisplay::deserialize(v) {
                 Ok(display) => {
                     out.missing_lines_display = display;
+                    true
+                }
+                Err(_) => false,
+            },
+        );
+        take(
+            "diffLineTone",
+            &mut |v| match DiffLineTone::deserialize(v) {
+                Ok(tone) => {
+                    out.diff_line_tone = tone;
                     true
                 }
                 Err(_) => false,
@@ -531,6 +553,29 @@ mod tests {
         let path = dir.path().join("settings.json");
         let saved = Settings {
             missing_lines_display: MissingLinesDisplay::Box,
+            ..Settings::default()
+        };
+        save_to(&path, &saved).unwrap();
+        assert_eq!(load_from(&path), saved);
+    }
+
+    #[test]
+    fn diff_line_tone_round_trip_and_wrong_type() {
+        assert_eq!(Settings::default().diff_line_tone, DiffLineTone::Soft);
+        let (s, lossy) = Settings::from_value(&serde_json::json!({"diffLineTone": "vivid"}));
+        assert!(!lossy);
+        assert_eq!(s.diff_line_tone, DiffLineTone::Vivid);
+        let (s, lossy) = Settings::from_value(&serde_json::json!({"diffLineTone": "minimal"}));
+        assert!(!lossy);
+        assert_eq!(s.diff_line_tone, DiffLineTone::Minimal);
+        let (s, lossy) = Settings::from_value(&serde_json::json!({"diffLineTone": "loud"}));
+        assert!(lossy);
+        assert_eq!(s.diff_line_tone, DiffLineTone::Soft);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let saved = Settings {
+            diff_line_tone: DiffLineTone::Minimal,
             ..Settings::default()
         };
         save_to(&path, &saved).unwrap();

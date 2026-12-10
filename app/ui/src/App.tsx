@@ -16,6 +16,7 @@ export function App() {
   const tabs = useStore((s) => s.tabs);
   const activeId = useStore((s) => s.activeId);
   const theme = useStore((s) => s.settings.theme);
+  const diffLineTone = useStore((s) => s.settings.diffLineTone);
   const language = useStore((s) => s.settings.language);
   const systemDark = useStore((s) => s.systemDark);
   const lang = useStore((s) => s.lang());
@@ -28,6 +29,9 @@ export function App() {
     const dark = theme === "dark" || (theme === "system" && systemDark);
     document.documentElement.dataset.theme = dark ? "dark" : "light";
   }, [theme, systemDark]);
+  useEffect(() => {
+    document.documentElement.dataset.diffTone = diffLineTone;
+  }, [diffLineTone]);
   useEffect(() => {
     if (initialTheme.current === theme) return;
     initialTheme.current = theme;
