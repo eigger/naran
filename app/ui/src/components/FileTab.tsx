@@ -10,6 +10,17 @@ import { translate, type Key, type Lang } from "../i18n";
 import { basename, errorMessage, formatSize } from "../util";
 import { Minimap } from "./Minimap";
 import { OptionsMenu } from "./OptionsMenu";
+import {
+  IconArrowDown,
+  IconArrowLeft,
+  IconArrowRight,
+  IconArrowUp,
+  IconDoubleArrowLeft,
+  IconDoubleArrowRight,
+  IconRedo,
+  IconRefresh,
+  IconUndo,
+} from "./Icons";
 import { detectLanguage, languageLabel, loadLanguage } from "../editor/language";
 import styles from "./FileTab.module.css";
 
@@ -762,19 +773,19 @@ export function FileTab({ tab, active }: Props) {
           }
         />
         <span className="sep" />
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.prev()} aria-label={t("toolbar.prev")} title={t("toolbar.prev")}>↑</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.next()} aria-label={t("toolbar.next")} title={t("toolbar.next")}>↓</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.prev()} aria-label={t("toolbar.prev")} title={t("toolbar.prev")}><IconArrowUp size={14} /></button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0} onClick={() => ctrl?.next()} aria-label={t("toolbar.next")} title={t("toolbar.next")}><IconArrowDown size={14} /></button>
         <span className={styles.diffCount}>{ready ? diffText : ""}</span>
         <span className="sep" />
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("ltr")} aria-label={t("toolbar.copyRight")} title={t("toolbar.copyRight")}>→</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("rtl")} aria-label={t("toolbar.copyLeft")} title={t("toolbar.copyLeft")}>←</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => ctrl?.copyAll("ltr")} aria-label={t("toolbar.allRight")} title={t("toolbar.allRight")}>⇉</button>
-        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => ctrl?.copyAll("rtl")} aria-label={t("toolbar.allLeft")} title={t("toolbar.allLeft")}>⇇</button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("ltr")} aria-label={t("toolbar.copyRight")} title={t("toolbar.copyRight")}><IconArrowRight size={14} /></button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => copy("rtl")} aria-label={t("toolbar.copyLeft")} title={t("toolbar.copyLeft")}><IconArrowLeft size={14} /></button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => ctrl?.copyAll("ltr")} aria-label={t("toolbar.allRight")} title={t("toolbar.allRight")}><IconDoubleArrowRight size={14} /></button>
+        <button className="btn icon" disabled={!ready || snap.chunkCount === 0 || snap.rediffPending} onClick={() => ctrl?.copyAll("rtl")} aria-label={t("toolbar.allLeft")} title={t("toolbar.allLeft")}><IconDoubleArrowLeft size={14} /></button>
         <span className="sep" />
-        <button className="btn icon" disabled={!ready || !snap.canUndo} onClick={() => ctrl?.undo()} aria-label={t("toolbar.undo")} title={t("toolbar.undo")}>↶</button>
-        <button className="btn icon" disabled={!ready || !snap.canRedo} onClick={() => ctrl?.redo()} aria-label={t("toolbar.redo")} title={t("toolbar.redo")}>↷</button>
+        <button className="btn icon" disabled={!ready || !snap.canUndo} onClick={() => ctrl?.undo()} aria-label={t("toolbar.undo")} title={t("toolbar.undo")}><IconUndo size={14} /></button>
+        <button className="btn icon" disabled={!ready || !snap.canRedo} onClick={() => ctrl?.redo()} aria-label={t("toolbar.redo")} title={t("toolbar.redo")}><IconRedo size={14} /></button>
         <button className="btn" disabled={!ready || !dirtyAny} onClick={() => void save()} title={t("toolbar.save")}>{t("toolbar.save").replace(/ \(.*\)$/, "")}</button>
-        <button className="btn icon" disabled={phase === "loading"} onClick={() => void recompare()} aria-label={t("toolbar.recompare")} title={t("toolbar.recompare")}>⟳</button>
+        <button className="btn icon" disabled={phase === "loading"} onClick={() => void recompare()} aria-label={t("toolbar.recompare")} title={t("toolbar.recompare")}><IconRefresh size={14} /></button>
       </div>
 
       <div className={styles.headers}>

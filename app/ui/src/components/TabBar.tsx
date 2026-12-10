@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { useStore, tabTitle } from "../store";
 import { formatShortcuts } from "../platform";
+import { IconClose, IconFile, IconFolder, IconPlus, IconSettings } from "./Icons";
 import styles from "./TabBar.module.css";
 
 export function TabBar() {
@@ -92,7 +93,9 @@ export function TabBar() {
                 onClick={() => activate(tab.id)}
                 onKeyDown={(e) => onTabKey(e, index)}
               >
-                <span className={styles.kind} aria-hidden="true">{tab.kind === "folder" ? "▤" : tab.kind === "file" ? "≡" : "＋"}</span>
+                <span className={styles.kind} aria-hidden="true">
+                  {tab.kind === "folder" ? <IconFolder size={14} /> : tab.kind === "file" ? <IconFile size={14} /> : <IconPlus size={14} />}
+                </span>
                 <span className={styles.title}>{title}</span>
                 {dirty && <span className={styles.dirty} aria-hidden="true">●</span>}
               </button>
@@ -104,18 +107,18 @@ export function TabBar() {
                 tabIndex={active ? 0 : -1}
                 onClick={(e) => void close(tab.id, e.currentTarget)}
               >
-                ×
+                <IconClose size={12} />
               </button>
             </div>
           );
         })}
       </div>
       <button className={`btn icon ${styles.add}`} onClick={() => newTab()} aria-label={t("tab.new")} title={formatShortcuts(`${t("tab.new")} (Ctrl+T)`)}>
-        +
+        <IconPlus size={14} />
       </button>
       <div className={styles.spacer} />
       <button className="btn" onClick={openSettings}>
-        <span aria-hidden="true">⚙</span>
+        <IconSettings size={14} />
         {t("toolbar.settings")}
       </button>
     </div>
