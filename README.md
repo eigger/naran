@@ -3,6 +3,7 @@
 <img src="assets/icons/naran.png" alt="Naran 앱 아이콘" width="96">
 
 [![CI](https://github.com/eigger/naran/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eigger/naran/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/eigger/naran?label=Release)](https://github.com/eigger/naran/releases/latest)
 [![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-0078D4)](#windows)
 [![macOS](https://img.shields.io/badge/macOS-universal-555555)](#macos)
 [![Linux](https://img.shields.io/badge/Linux-x86__64-555555)](#linux-x86_64)
@@ -21,7 +22,13 @@ Windows 11, macOS, Linux에서 두 파일이나 폴더를 나란히 비교하는
 
 ## 설치
 
-[GitHub Releases](https://github.com/eigger/naran/releases)에서 내려받습니다. 앱의 **설정**에서 설치된 버전을 보고 새 정식 버전을 확인할 수 있습니다. 개발 빌드와 서명 방법은 [설치 및 배포 문서](docs/07-packaging.md)에 있습니다.
+[![Windows 11 x64 다운로드](https://img.shields.io/badge/Windows%2011%20x64-설치%20파일%20(.exe)-0078D4?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/eigger/naran/releases/latest/download/Naran-Setup-x64.exe)
+[![macOS Universal 다운로드](https://img.shields.io/badge/macOS%20Universal-Apple%20Silicon%20%2F%20Intel%20(.dmg)-111111?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/eigger/naran/releases/latest/download/Naran-macos-universal.dmg)
+[![Linux AppImage 다운로드](https://img.shields.io/badge/Linux%20x86__64-AppImage-E95420?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/eigger/naran/releases/latest/download/Naran-linux-x86_64.AppImage)
+[![Linux deb 다운로드](https://img.shields.io/badge/Debian%20%2F%20Ubuntu-.deb-A81D33?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/eigger/naran/releases/latest/download/Naran-linux-x86_64.deb)
+[![Linux rpm 다운로드](https://img.shields.io/badge/Fedora%20%2F%20openSUSE-.rpm-51A2DA?style=for-the-badge&logo=fedora&logoColor=white)](https://github.com/eigger/naran/releases/latest/download/Naran-linux-x86_64.rpm)
+
+위 버튼을 누르면 최신 정식 릴리스가 바로 내려받아집니다. 전체 버전 목록은 [GitHub Releases](https://github.com/eigger/naran/releases)에서 확인할 수 있으며, 앱의 **설정**에서도 새 정식 버전을 확인할 수 있습니다. 개발 빌드와 서명 방법은 [설치 및 배포 문서](docs/07-packaging.md)에 있습니다.
 
 ### Windows
 
