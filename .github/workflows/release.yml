@@ -139,8 +139,10 @@ jobs:
           foreach ($file in $files) {
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Release asset missing: $file" }
           }
+          $stableSetup = 'out/release/Naran-Setup-x64.exe'
+          Copy-Item -LiteralPath $setup -Destination $stableSetup
           # latest.json is NOT uploaded here: the final job merges it with the other platforms.
-          gh release upload $env:REF_NAME $setup "$setup.sig" --clobber
+          gh release upload $env:REF_NAME $setup "$setup.sig" $stableSetup --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Failed to upload the signed release assets.' }
 
       - name: Hand latest.json (Windows entry) to the final job

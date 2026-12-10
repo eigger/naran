@@ -136,6 +136,7 @@ winget 등록은 선택 사항입니다. 자체 서명 인증서로는 winget �
 | Linux x86_64 | `Naran-X.Y.Z-linux-x86_64.deb`, `.rpm` | 없음 (앱이 안내 문구와 릴리스 페이지 링크를 보여 줌) |
 
 - Linux는 Ubuntu 22.04에서 빌드합니다. 지원 기준은 Ubuntu 22.04 / Debian 12 이상 (WebKitGTK 4.1).
+- README의 최신 직접 다운로드(`/releases/latest/download/...`) 링크가 항상 동작하도록 버전 번호를 뺀 고정 파일명(`Naran-Setup-x64.exe`, `Naran-macos-universal.dmg`, `Naran-linux-x86_64.AppImage`/`.deb`/`.rpm`)도 함께 릴리스 자산으로 올립니다 (`latest.json` 자동 업데이트 URL은 기존 버전 포함 파일명을 유지).
 
 ### latest.json 플랫폼 키
 

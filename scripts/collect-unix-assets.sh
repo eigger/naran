@@ -26,8 +26,10 @@ entry() { # <platform key> <asset name> <sig file>
 case "$os" in
   macos)
     name="Naran-$ver-macos-universal"
+    dmg="$(pick "Naran_${ver}_universal.dmg")"
     app="$(pick 'Naran.app.tar.gz')"
-    put "$(pick "Naran_${ver}_universal.dmg")" "$name.dmg"
+    put "$dmg" "$name.dmg"
+    put "$dmg" "Naran-macos-universal.dmg"
     put "$app" "$name.app.tar.gz"
     put "$app.sig" "$name.app.tar.gz.sig"
     # One universal bundle serves both architectures.
@@ -38,10 +40,15 @@ case "$os" in
   linux)
     name="Naran-$ver-linux-x86_64"
     ai="$(pick 'Naran_*_amd64.AppImage')"
+    deb="$(pick 'Naran_*_amd64.deb')"
+    rpm="$(pick 'Naran-*.x86_64.rpm')"
     put "$ai" "$name.AppImage"
+    put "$ai" "Naran-linux-x86_64.AppImage"
     put "$ai.sig" "$name.AppImage.sig"
-    put "$(pick 'Naran_*_amd64.deb')" "$name.deb"
-    put "$(pick 'Naran-*.x86_64.rpm')" "$name.rpm"
+    put "$deb" "$name.deb"
+    put "$deb" "Naran-linux-x86_64.deb"
+    put "$rpm" "$name.rpm"
+    put "$rpm" "Naran-linux-x86_64.rpm"
     entry linux-x86_64 "$name.AppImage" "$ai.sig" > "$dest/platforms.json"
     ;;
   *) echo "Unknown os: $os" >&2; exit 1 ;;
