@@ -349,6 +349,8 @@ UninstPage custom un.NaranCertPageCreate un.NaranCertPageLeave
     SetShellVarContext current
     ; Logs are in %LOCALAPPDATA%\Naran\logs (the install folder is %LOCALAPPDATA%\Naran by default).
     RMDir /r "$LOCALAPPDATA\Naran\logs"
+    ; Remove Sparse Package MRT assets staged alongside naran.exe before removing $INSTDIR.
+    RMDir /r "$INSTDIR\Assets"
     RMDir "$INSTDIR"
     ${If} $DeleteAppDataCheckboxState = 1
       ; User data (settings) lives in %APPDATA%\Naran, separate from the install folder (CLAUDE.md).

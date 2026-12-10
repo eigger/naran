@@ -74,15 +74,25 @@ else { & "$PSScriptRoot\pack-identity.ps1" -Version $Version -NoSign }
 # only files that exist in out\stage are listed in the override.
 Copy-Item $dll (Join-Path $stage 'NaranShell.dll')
 Copy-Item (Join-Path $out 'identity\NaranIdentity.msix') (Join-Path $stage 'NaranIdentity.msix')
+# Windows MRT resolves @{PackageFullName?ms-resource://Naran/Files/Assets/...} against ExternalLocation,
+# so taskbar icons require resources.pri and Assets\*.png next to naran.exe in $INSTDIR.
+Copy-Item (Join-Path $out 'identity\pkg\resources.pri') (Join-Path $stage 'resources.pri')
+$stageAssets = Join-Path $stage 'Assets'
+if (Test-Path $stageAssets) { Remove-Item -Recurse -Force $stageAssets }
+New-Item -ItemType Directory -Force $stageAssets | Out-Null
+Copy-Item (Join-Path $out 'identity\pkg\Assets\*.png') $stageAssets
 Copy-Item (Join-Path $root 'packaging\nsis\naran-setup.ps1') (Join-Path $stage 'naran-setup.ps1')
 if ($sign) { Copy-Item $cerPath (Join-Path $stage 'naran.cer') }
 
 # --- 4. tauri build (signs naran.exe, setup.exe through signCommand) --------------------------------------
 $cfg = @{ version = $Version }
 $resources = [ordered]@{}
-foreach ($f in 'NaranShell.dll', 'NaranIdentity.msix', 'naran.cer', 'naran-setup.ps1') {
+foreach ($f in 'NaranShell.dll', 'NaranIdentity.msix', 'resources.pri', 'naran.cer', 'naran-setup.ps1') {
     $p = Join-Path $stage $f
     if (Test-Path $p) { $resources[($p.Replace('\', '/'))] = $f }
+}
+Get-ChildItem $stageAssets -File | Sort-Object Name | ForEach-Object {
+    $resources[($_.FullName.Replace('\', '/'))] = "Assets/$($_.Name)"
 }
 $cfg.bundle = @{ resources = $resources }
 if ($sign) {
