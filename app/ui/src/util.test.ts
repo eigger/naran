@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { basename, formatSize, joinPath, relativeTime, shortenPath } from "./util";
+import { basename, formatSize, joinPath, relativeTime, shortenPath, splitPath } from "./util";
 
 describe("util", () => {
   it("basename handles both separators and trailing slashes", () => {
     expect(basename("C:\\a\\b.txt")).toBe("b.txt");
     expect(basename("C:\\a\\dir\\")).toBe("dir");
     expect(basename("/x/y")).toBe("y");
+  });
+  it("splitPath separates directory and file name", () => {
+    expect(splitPath("C:\\a\\b\\file.txt")).toEqual({ dir: "C:\\a\\b\\", name: "file.txt" });
+    expect(splitPath("/home/user/notes.md")).toEqual({ dir: "/home/user/", name: "notes.md" });
+    expect(splitPath("/file.txt")).toEqual({ dir: "/", name: "file.txt" });
+    expect(splitPath("C:\\file.txt")).toEqual({ dir: "C:\\", name: "file.txt" });
+    expect(splitPath("C:\\a/b\\file.txt")).toEqual({ dir: "C:\\a/b\\", name: "file.txt" });
+    expect(splitPath("file.txt")).toEqual({ dir: "", name: "file.txt" });
+    expect(splitPath("C:\\a\\dir\\")).toEqual({ dir: "C:\\a\\", name: "dir" });
+    expect(splitPath("/")).toEqual({ dir: "", name: "/" });
+    expect(splitPath("")).toEqual({ dir: "", name: "" });
   });
   it("joinPath follows the root separator", () => {
     expect(joinPath("C:\\a", "b/c.txt")).toBe("C:\\a\\b\\c.txt");

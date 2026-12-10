@@ -6,7 +6,7 @@ import { findDifferenceRow, FOLDER_DIFFERENCES, FOLDER_STATUSES, FolderModel, is
 import { registerJob, unregisterJob } from "../folder/registry";
 import { FILE_FILTERS, type EntryStatus, type FileFilter, type SideInfo } from "../ipc/types";
 import { recompareHandles, useStore, type Tab } from "../store";
-import { errorMessage, formatDate, formatSize, joinPath } from "../util";
+import { errorMessage, formatDate, formatSize, joinPath, shortenPath } from "../util";
 import { useUpdateInProgress } from "./UpdateSettings";
 import { VirtualList, type VirtualListHandle } from "./VirtualList";
 import {
@@ -411,7 +411,7 @@ export function FolderTab({ tab }: Props) {
         ) : (
           <span>{model.nodes.size.toLocaleString()}</span>
         )}
-        <span className={styles.path} title={`${tab.left}\n${tab.right}`}>{tab.left} ↔ {tab.right}</span>
+        <span className={styles.path} title={`${tab.left}\n${tab.right}`}>{shortenPath(tab.left, 44)} ↔ {shortenPath(tab.right, 44)}</span>
       </div>
     </div>
   );

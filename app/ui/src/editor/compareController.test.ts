@@ -122,3 +122,49 @@ it("renders distinct SVG icons and labels for split chunk and row gutter control
     parent.remove();
   }
 });
+
+it("computes added, deleted, and modified line stats in split and unified modes", () => {
+  const parent = document.body.appendChild(document.createElement("div"));
+  const snapshots: CompareSnapshot[] = [];
+  const ctrl = new CompareController(parent, {
+    fontSize: 13,
+    collapseMinLines: 8,
+    dark: false,
+    phrases: {},
+    onChange: (snap) => snapshots.push(snap),
+  });
+  try {
+    const left = "start\nlegacy = on\ntimeout = 3000\nend";
+    const right = "start\naudit = off\nretry = 3\ntimeout = 6000\nend";
+    const hunks = diffLinesWith(left, right, NO_DIFF_OPTIONS);
+
+    ctrl.build("split", left, right, hunks, true);
+    expect(snapshots.at(-1)?.stats).toEqual({ added: 2, deleted: 1, modified: 1 });
+
+    ctrl.build("unified", left, right, hunks, true);
+    expect(snapshots.at(-1)?.stats).toEqual({ added: 3, deleted: 2, modified: 0 });
+
+    ctrl.build("split", "same\nline", "same\nline", [], true);
+    expect(snapshots.at(-1)?.stats).toEqual({ added: 0, deleted: 0, modified: 0 });
+
+    // Empty document and EOF lines without trailing newline.
+    const emptyLeft = "";
+    const twoLines = "alpha\nbeta";
+    ctrl.build("split", emptyLeft, twoLines, diffLinesWith(emptyLeft, twoLines, NO_DIFF_OPTIONS), true);
+    expect(snapshots.at(-1)?.stats).toEqual({ added: 2, deleted: 0, modified: 0 });
+
+    const eofA = "a\nb";
+    const eofB = "a\nc";
+    ctrl.build("unified", eofA, eofB, diffLinesWith(eofA, eofB, NO_DIFF_OPTIONS), true);
+    expect(snapshots.at(-1)?.stats).toEqual({ added: 1, deleted: 1, modified: 0 });
+
+    // Copying and undoing updates stats dynamically.
+    ctrl.copyChunk(0, "ltr");
+    expect(snapshots.at(-1)?.stats).toEqual({ added: 0, deleted: 0, modified: 0 });
+    ctrl.undo();
+    expect(snapshots.at(-1)?.stats).toEqual({ added: 1, deleted: 1, modified: 0 });
+  } finally {
+    ctrl.destroy();
+    parent.remove();
+  }
+});

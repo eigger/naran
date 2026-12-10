@@ -3,12 +3,21 @@
 .segment { display: inline-flex; }
 .segment > :global(.btn):first-child { border-radius: var(--radius) 0 0 var(--radius); }
 .segment > :global(.btn):last-child { border-radius: 0 var(--radius) var(--radius) 0; margin-left: -1px; }
-.diffCount { min-width: 92px; padding: 0 6px; color: var(--fg-muted); }
-.headers { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--border); background: var(--bg-subtle); }
+.diffCount { min-width: 72px; padding: 0 6px; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.diffStats { display: inline-flex; align-items: center; gap: 6px; padding-right: 4px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.statAdd { color: var(--success); }
+.statDel { color: var(--danger); }
+.statMod { color: var(--diff-mod-fg); }
+.headers { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-bottom: 1px solid var(--border); background: var(--bg-subtle); }
+.splitHeaders { grid-template-columns: minmax(0, 1fr) 90px minmax(0, 1fr) 14px; }
+.headerGutter { display: flex; align-items: center; justify-content: center; border-inline: 1px solid var(--border); }
+.headerMinimap { border-left: 1px solid var(--border); }
 .fileHeader { display: flex; align-items: center; gap: 6px; padding: 4px 10px; min-width: 0; }
-.fileHeader + .fileHeader { border-left: 1px solid var(--border); }
+.headers:not(.splitHeaders) .fileHeader + .fileHeader { border-left: 1px solid var(--border); }
 .fileRole { flex: none; color: var(--fg-muted); font-size: 12px; }
-.path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font-family: var(--font-mono); font-size: 12px; }
+.path { flex: 1; min-width: 0; display: flex; align-items: baseline; overflow: hidden; font-family: var(--font-mono); font-size: 12px; }
+.pathDir { flex: 0 999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
+.pathName { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--fg-default); }
 .mini { height: 22px; padding: 0 4px; font-size: 12px; }
 .dot { color: var(--diff-mod-mark); }
 .warn { padding: 6px 12px; background: var(--diff-mod-line); border-bottom: 1px solid var(--diff-mod-mark); }
