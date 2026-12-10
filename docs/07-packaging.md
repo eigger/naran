@@ -71,10 +71,16 @@ winget 등록은 선택 사항입니다. 자체 서명 인증서로는 winget �
     <PublisherDisplayName>Naran</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
     <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
   </Properties>
   <Dependencies>
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22621.0" MaxVersionTested="10.0.26100.0" />
   </Dependencies>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
   <Applications>
     <Application Id="Naran" Executable="naran.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
       <Extensions>

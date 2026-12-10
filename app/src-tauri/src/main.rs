@@ -70,6 +70,7 @@ fn main() {
     if finder::run(&args) {
         return;
     }
+    settings::migrate_legacy_virtualized_data();
     let runtime_lock = updater::lock_running_app();
     if let Err(error) = &runtime_lock {
         eprintln!("Could not acquire the Naran runtime lock: {error}");

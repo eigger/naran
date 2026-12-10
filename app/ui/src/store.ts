@@ -168,7 +168,10 @@ export const useStore = create<State>((set, get) => ({
       const save = pendingSettingsSave;
       await save;
       const settings = await api.getSettings();
-      if (save === pendingSettingsSave) set({ settings: { ...DEFAULT_SETTINGS, ...settings } });
+      const merged = { ...DEFAULT_SETTINGS, ...settings };
+      if (save === pendingSettingsSave && JSON.stringify(get().settings) !== JSON.stringify(merged)) {
+        set({ settings: merged });
+      }
     } catch (e) {
       get().toast(errorMessage(e), "error");
     }

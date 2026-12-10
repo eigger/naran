@@ -54,7 +54,7 @@ shell/NaranShell/
 
 ## 왼쪽 선택 상태 저장
 
-**배경**: Sparse Package + `win32App` 동작에서는 레지스트리와 AppData 쓰기가 가상화되지 않는 것이 원칙입니다. 다만 셸 확장은 탐색기 프로세스 안에서 돌기 때문에, 상태를 앱과 공유하기보다 셸 확장이 독립적으로 관리하는 편이 단순하고 안전합니다.
+**배경**: Sparse Package는 기본적으로 `%APPDATA%`와 `HKCU` 쓰기를 가상화(`LocalCache\Roaming\Naran`)합니다. 직접 실행한 Naran과 탐색기 우클릭으로 실행한 Naran이 서로 다른 `settings.json`을 보지 않도록 `packaging/msix/AppxManifest.xml`에서 `unvirtualizedResources`와 `desktop6:FileSystemWriteVirtualization=disabled` · `desktop6:RegistryWriteVirtualization=disabled`로 쓰기 가상화를 끕니다. 또한 구버전에서 가상화 경로에 남아 있는 `settings.json`·`recent.json`·`window-state.json`은 시작 시 `%APPDATA%\Naran`으로 1회 자동 이관합니다. 다만 셸 확장은 탐색기 프로세스 안에서 돌기 때문에, 왼쪽 선택 상태는 앱과 공유하기보다 셸 확장이 독립적으로 관리하는 편이 단순하고 안전합니다.
 
 **결정**: "왼쪽 선택" 상태는 **셸 확장이 혼자 쓰고 혼자 읽습니다.** 앱에는 최종 실행 시 경로 2개를 인자로만 넘깁니다.
 
