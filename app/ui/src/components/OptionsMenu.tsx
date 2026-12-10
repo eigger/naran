@@ -9,10 +9,25 @@ export interface OptionItem {
   checked: boolean;
 }
 
+export interface OptionRadioChoice {
+  value: string;
+  label: string;
+}
+
+export interface OptionRadioGroup {
+  key: string;
+  label: string;
+  hint?: string;
+  value: string;
+  choices: OptionRadioChoice[];
+  onChange(value: string): void;
+}
+
 interface Props {
   label: string;
   title: string;
   items: OptionItem[];
+  radioGroups?: OptionRadioGroup[];
   disabled?: boolean;
   /** Number shown in a badge on the button (active options). */
   badge?: number;
@@ -25,7 +40,7 @@ interface Props {
  * A button that opens a small panel of checkboxes. Closes on outside click, Escape (focus returns
  * to the button) and when focus leaves the panel; checkboxes are real inputs, so Tab and Space work.
  */
-export function OptionsMenu({ label, title, items, disabled, badge = 0, badgeSuffix = "", onToggle }: Props) {
+export function OptionsMenu({ label, title, items, radioGroups, disabled, badge = 0, badgeSuffix = "", onToggle }: Props) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -100,6 +115,29 @@ export function OptionsMenu({ label, title, items, disabled, badge = 0, badgeSuf
               </span>
             </label>
           ))}
+          {radioGroups?.map((group) => {
+            const labelId = `${panelId}-${group.key}-label`;
+            return (
+              <div key={group.key} className={styles.group} role="radiogroup" aria-labelledby={labelId}>
+                <div className={styles.groupHeader}>
+                  <span id={labelId} className={styles.groupLabel}>{group.label}</span>
+                  {group.hint && <span className={styles.hint}>{group.hint}</span>}
+                </div>
+                {group.choices.map((choice) => (
+                  <label key={choice.value} className={styles.radioItem}>
+                    <input
+                      type="radio"
+                      name={`${panelId}-${group.key}`}
+                      value={choice.value}
+                      checked={choice.value === group.value}
+                      onChange={() => group.onChange(choice.value)}
+                    />
+                    <span>{choice.label}</span>
+                  </label>
+                ))}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

@@ -43,7 +43,7 @@ function lcsHunks(a: string, b: string): number[] {
 let settings: Settings = {
   theme: "system", language: "system", fontSize: 13, collapseMinLines: 8, excludeNames: [".git", "node_modules"],
   fileFilter: "all", filePatterns: null, fileViewMode: "split", folderStatuses: [], folderFilesOnly: false,
-  compareContents: true, ignoreWhitespace: false, ignoreCase: false, ignoreBlankLines: false, showWhitespace: false, syntaxHighlight: true, autoCheckUpdates: true,
+  compareContents: true, ignoreWhitespace: false, ignoreCase: false, ignoreBlankLines: false, showWhitespace: false, syntaxHighlight: true, missingLinesDisplay: "label", autoCheckUpdates: true,
 };
 let job = 0;
 let recent: RecentEntry[] = [];

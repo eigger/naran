@@ -80,6 +80,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ignoreBlankLines: false,
   showWhitespace: false,
   syntaxHighlight: true,
+  missingLinesDisplay: "label",
   autoCheckUpdates: true,
 };
 

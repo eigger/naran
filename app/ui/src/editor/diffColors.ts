@@ -1,6 +1,7 @@
 import { StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, gutter, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { getChunks, type Chunk } from "@codemirror/merge";
+import type { MissingLinesDisplay } from "../ipc/types";
 import { lineIndex, type SplitRows } from "./splitRows";
 
 export type ChunkKind = "leftOnly" | "rightOnly" | "modified" | "different";
@@ -12,19 +13,25 @@ export function chunkKind(chunk: Chunk): ChunkKind {
 }
 
 class MissingLines extends WidgetType {
-  constructor(readonly before: number, readonly height: number, readonly label: string, readonly overlay: boolean) { super(); }
+  constructor(
+    readonly before: number,
+    readonly height: number,
+    readonly label: string,
+    readonly overlay: boolean,
+    readonly display: MissingLinesDisplay,
+  ) { super(); }
 
   eq(other: MissingLines) {
     return this.before === other.before && this.height === other.height &&
-      this.label === other.label && this.overlay === other.overlay;
+      this.label === other.label && this.overlay === other.overlay && this.display === other.display;
   }
 
   get estimatedHeight() { return this.overlay ? 0 : this.height; }
 
   toDOM() {
     const row = document.createElement("div");
-    row.className = "nr-missing-lines";
-    row.textContent = this.label;
+    row.className = this.display === "none" ? "nr-missing-lines nr-missing-none" : "nr-missing-lines";
+    row.textContent = this.display === "label" ? this.label : "";
     row.style.height = `${this.height}px`;
     if (!this.overlay) return row;
     const wrapper = document.createElement("div");
@@ -37,13 +44,13 @@ class MissingLines extends WidgetType {
 const modifiedLine = Decoration.line({ class: "nr-modified-line" });
 const presentLine = Decoration.line({ class: "nr-present-line" });
 const emptyRows: SplitRows = { lines: [], missing: [] };
-export const setSplitRows = StateEffect.define<{ rows: SplitRows; lineHeight: number }>();
+export const setSplitRows = StateEffect.define<{ rows: SplitRows; lineHeight: number; missingDisplay: MissingLinesDisplay }>();
 const splitLayout = StateField.define<{ rows: SplitRows; decorations: DecorationSet }>({
   create: () => ({ rows: emptyRows, decorations: Decoration.none }),
   update(layout, tr) {
     for (const effect of tr.effects) {
       if (!effect.is(setSplitRows)) continue;
-      const { rows, lineHeight } = effect.value;
+      const { rows, lineHeight, missingDisplay } = effect.value;
       const merge = getChunks(tr.state);
       const isLeft = merge?.side === "a";
       const label = tr.state.phrase(isLeft ? "No content on the left" : "No content on the right");
@@ -56,7 +63,7 @@ const splitLayout = StateField.define<{ rows: SplitRows; decorations: Decoration
         // For an initial insertion MergeView already creates a spacer at offset zero.
         const overlay = before === 0 && (tr.newDoc.length === 0 || !!startGap);
         return Decoration.widget({
-          widget: new MissingLines(before, lineHeight * count, label, overlay), block: true, side: before > 0 ? 1 : -2,
+          widget: new MissingLines(before, lineHeight * count, label, overlay, missingDisplay), block: true, side: before > 0 ? 1 : -2,
         }).range(pos);
       });
       return { rows, decorations: Decoration.set(marks, true) };

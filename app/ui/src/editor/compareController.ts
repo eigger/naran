@@ -59,6 +59,7 @@ import { lineIndex, liveLineHunks, splitRows } from "./splitRows";
 import { rowCopySpecs, type LineSide, type RowCopyDir } from "./rowApply";
 import { unifiedRows } from "./unifiedRows";
 import { createSvgIcon } from "../components/iconPaths";
+import type { MissingLinesDisplay } from "../ipc/types";
 
 export type Mode = "split" | "unified";
 export type CopyDir = RowCopyDir;
@@ -99,6 +100,8 @@ export interface ControllerOptions {
   showWhitespace?: boolean;
   /** Syntax highlighting on/off (default on); the language itself is set with `setLanguage`. */
   syntax?: boolean;
+  /** Appearance of split view opposite-side missing-line gaps (default `label`). */
+  missingLinesDisplay?: MissingLinesDisplay;
   /** The deferred full re-diff could not be applied (copy stays disabled). */
   onRediffFailed?(): void;
   /** A copy or accept was refused because the chunks are stale (a full re-diff is pending). */
@@ -344,13 +347,14 @@ export class CompareController {
       pads = blankPads(left.toString().split("\n"), right.toString().split("\n"), hunks);
     }
     const heights: [number, number] = [mv.a.defaultLineHeight, mv.b.defaultLineHeight];
+    const missingDisplay = this.opts.missingLinesDisplay ?? "label";
     this.alignChunks = mv.chunks;
     this.alignHeight = heights;
-    const key = JSON.stringify([rows.left, rows.right, pads, heights, mv.a.state.phrase("No content on the left")]);
+    const key = JSON.stringify([rows.left, rows.right, pads, heights, missingDisplay, mv.a.state.phrase("No content on the left")]);
     if (key === this.padKey) return;
     this.padKey = key;
-    mv.a.dispatch({ effects: [setPads.of(padDecorations(left, pads.a, heights[0])), setSplitRows.of({ rows: rows.left, lineHeight: heights[0] })] });
-    mv.b.dispatch({ effects: [setPads.of(padDecorations(right, pads.b, heights[1])), setSplitRows.of({ rows: rows.right, lineHeight: heights[1] })] });
+    mv.a.dispatch({ effects: [setPads.of(padDecorations(left, pads.a, heights[0])), setSplitRows.of({ rows: rows.left, lineHeight: heights[0], missingDisplay })] });
+    mv.b.dispatch({ effects: [setPads.of(padDecorations(right, pads.b, heights[1])), setSplitRows.of({ rows: rows.right, lineHeight: heights[1], missingDisplay })] });
     this.measureRowIndicator();
   }
 
@@ -873,6 +877,13 @@ export class CompareController {
     if (show === !!this.opts.showWhitespace) return;
     this.opts = { ...this.opts, showWhitespace: show };
     for (const v of this.views()) v.dispatch({ effects: this.whitespace.reconfigure(show ? highlightWhitespace() : []) });
+  }
+
+  /** Controls whether split view missing-line gaps show a label, red box only, or transparent spacer. */
+  setMissingLinesDisplay(display: MissingLinesDisplay) {
+    if (display === (this.opts.missingLinesDisplay ?? "label")) return;
+    this.opts = { ...this.opts, missingLinesDisplay: display };
+    this.align();
   }
 
   setCollapse(minLines: number) {

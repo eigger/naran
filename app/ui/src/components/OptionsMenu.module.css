@@ -6,3 +6,8 @@
 .item input { margin-top: 3px; }
 .text { display: flex; flex-direction: column; gap: 2px; white-space: normal; }
 .hint { color: var(--fg-muted); font-size: 12px; }
+.group { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
+.groupHeader { padding: 2px 8px 4px; display: flex; flex-direction: column; gap: 2px; white-space: normal; }
+.groupLabel { font-weight: 500; }
+.radioItem { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: var(--radius); cursor: pointer; }
+.radioItem:hover, .radioItem:focus-within { background: var(--bg-hover); }

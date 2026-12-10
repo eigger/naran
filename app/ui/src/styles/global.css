@@ -68,6 +68,10 @@ button, input, select { font: inherit; color: inherit; }
   font-family: var(--font-ui);
   padding-inline: 6px;
 }
+.nr-missing-lines.nr-missing-none {
+  background-color: transparent;
+  box-shadow: none;
+}
 .nr-missing-overlay { position: relative; height: 0; pointer-events: none; }
 .nr-missing-overlay .nr-missing-lines { position: absolute; inset-inline: 0; }
 .nr-diff-gutter { width: 12px; }

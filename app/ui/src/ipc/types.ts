@@ -102,8 +102,11 @@ export interface Settings {
   /** File compare display option: draw spaces and tabs. */
   showWhitespace: boolean;
   syntaxHighlight: boolean;
+  missingLinesDisplay: MissingLinesDisplay;
   autoCheckUpdates: boolean;
 }
+
+export type MissingLinesDisplay = "none" | "box" | "label";
 
 export type EntryKind = "file" | "dir" | "link";
 export type EntryStatus =
