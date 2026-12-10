@@ -86,3 +86,15 @@
   --syn-punct: #adbac7;
   --syn-meta: #d2a8ff;
 }
+
+:root[data-diff-tone="vivid"] {
+  --diff-add-line: #e6ffec;
+  --diff-del-line: #ffebe9;
+  --diff-mod-line: #fff8c5;
+}
+
+:root[data-theme="dark"][data-diff-tone="vivid"] {
+  --diff-add-line: #12261e;
+  --diff-del-line: #25171c;
+  --diff-mod-line: #2a2110;
+}

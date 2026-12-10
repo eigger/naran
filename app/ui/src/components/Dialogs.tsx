@@ -108,6 +108,12 @@ function SettingsPanel({ titleId }: { titleId: string }) {
           <option value="light">{t("settings.theme.light")}</option>
           <option value="dark">{t("settings.theme.dark")}</option>
         </select>
+        <label htmlFor={`${id}-diff-tone`}>{t("settings.diffLineTone")}</label>
+        <select id={`${id}-diff-tone`} className="select" value={settings.diffLineTone} onChange={(e) => void update({ diffLineTone: e.target.value as Settings["diffLineTone"] })}>
+          <option value="soft">{t("settings.diffLineTone.soft")}</option>
+          <option value="vivid">{t("settings.diffLineTone.vivid")}</option>
+          <option value="minimal">{t("settings.diffLineTone.minimal")}</option>
+        </select>
         <label htmlFor={`${id}-language`}>{t("settings.language")}</label>
         <select id={`${id}-language`} className="select" value={settings.language} onChange={(e) => void update({ language: e.target.value as Settings["language"] })}>
           <option value="system">{t("settings.language.system")}</option>

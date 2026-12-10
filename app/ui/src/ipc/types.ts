@@ -103,10 +103,12 @@ export interface Settings {
   showWhitespace: boolean;
   syntaxHighlight: boolean;
   missingLinesDisplay: MissingLinesDisplay;
+  diffLineTone: DiffLineTone;
   autoCheckUpdates: boolean;
 }
 
 export type MissingLinesDisplay = "none" | "box" | "label";
+export type DiffLineTone = "soft" | "vivid" | "minimal";
 
 export type EntryKind = "file" | "dir" | "link";
 export type EntryStatus =

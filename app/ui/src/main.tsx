@@ -29,6 +29,7 @@ async function start() {
   }
   if (settings.theme === "system") useStore.getState().setSystemDark(window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = useStore.getState().isDark() ? "dark" : "light";
+  document.documentElement.dataset.diffTone = settings.diffLineTone;
   createRoot(document.getElementById("root")!).render(
     // StrictMode is off: tabs own imperative editor instances and backend jobs.
     <><ErrorBoundary><App /></ErrorBoundary><RevealWindow /></>,
