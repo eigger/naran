@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
-import { useStore, tabTitle } from "../store";
+import { canCloseTab, useStore, tabTitle } from "../store";
 import { formatShortcuts } from "../platform";
 import { IconClose, IconFile, IconFolder, IconPlus, IconSettings } from "./Icons";
 import styles from "./TabBar.module.css";
@@ -52,6 +52,7 @@ export function TabBar() {
       case "Home": next = 0; break;
       case "End": next = count - 1; break;
       case "Delete":
+        if (!canCloseTab(tabs, tabs[index])) return;
         event.preventDefault();
         void close(tabs[index].id, event.currentTarget);
         return;
@@ -70,6 +71,7 @@ export function TabBar() {
           const title = tabTitle(tab, t);
           const dirty = tab.kind === "file" && tab.dirty;
           const active = tab.id === activeId;
+          const closable = canCloseTab(tabs, tab);
           return (
             <div
               key={tab.id}
@@ -77,7 +79,7 @@ export function TabBar() {
               className={`${styles.tab} ${active ? styles.active : ""}`}
               title={tab.kind === "welcome" ? undefined : `${tab.left}\n${tab.right}`}
               onAuxClick={(e) => {
-                if (e.button === 1) void closeTab(tab.id);
+                if (e.button === 1 && closable) void closeTab(tab.id);
               }}
             >
               <button
@@ -99,16 +101,18 @@ export function TabBar() {
                 <span className={styles.title}>{title}</span>
                 {dirty && <span className={styles.dirty} aria-hidden="true">●</span>}
               </button>
-              <button
-                type="button"
-                className={styles.close}
-                aria-label={`${t("tab.close")}, ${title}`}
-                title={t("tab.close")}
-                tabIndex={active ? 0 : -1}
-                onClick={(e) => void close(tab.id, e.currentTarget)}
-              >
-                <IconClose size={12} />
-              </button>
+              {closable && (
+                <button
+                  type="button"
+                  className={styles.close}
+                  aria-label={`${t("tab.close")}, ${title}`}
+                  title={t("tab.close")}
+                  tabIndex={active ? 0 : -1}
+                  onClick={(e) => void close(tab.id, e.currentTarget)}
+                >
+                  <IconClose size={12} />
+                </button>
+              )}
             </div>
           );
         })}
