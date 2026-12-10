@@ -33,8 +33,10 @@
 .head { background: var(--bg-subtle); border-bottom: 1px solid var(--border); height: 26px; color: var(--fg-muted); font-size: 12px; }
 .head > :first-child { padding-left: 8px; }
 .list { background: var(--bg-canvas); }
+.list:focus, .list:focus-visible { outline: none; }
 .list .row { border-bottom: 1px solid transparent; cursor: default; }
 .list .selected { background: var(--accent-subtle); }
+.list:focus-visible .selected { box-shadow: inset 2px 0 0 var(--accent); }
 .different { background: color-mix(in srgb, var(--diff-mod-line) 70%, transparent); }
 .leftOnly { background: var(--diff-del-line); }
 .rightOnly { background: var(--diff-add-line); }
