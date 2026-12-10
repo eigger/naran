@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { formatShortcuts, hasForeignMod, isMod } from "../platform";
 import filterPresets from "../../../../crates/naran-core/src/filter-presets.json";
 import { api } from "../ipc/api";
@@ -46,6 +46,7 @@ export function FolderTab({ tab }: Props) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const listRef = useRef<VirtualListHandle>(null);
+  const gridId = useId();
   const excludeRef = useRef(excludeNames);
   excludeRef.current = excludeNames;
   const contentsRef = useRef(compareContents);
@@ -221,17 +222,23 @@ export function FolderTab({ tab }: Props) {
     }
   };
 
+  const activeIndex = useMemo(
+    () => (selected ? rows.findIndex((row) => row.node.path === selected) : -1),
+    [rows, selected],
+  );
   const progress = model.progress;
   const pct = progress && progress.total > 0 ? Math.min(100, (progress.done / progress.total) * 100) : null;
   const s = model.summary;
   const header = (
-    <div className={`${styles.row} ${styles.head}`}>
-      <span>{t(filesOnly ? "folder.col.path" : "folder.col.name")}</span>
-      <span className={styles.num}>{t("folder.col.left")}</span>
-      <span />
-      <span>{t("folder.col.status")}</span>
-      <span className={styles.num}>{t("folder.col.right")}</span>
-      <span />
+    <div role="rowgroup">
+      <div className={`${styles.row} ${styles.head}`} role="row">
+        <span role="columnheader">{t(filesOnly ? "folder.col.path" : "folder.col.name")}</span>
+        <span role="columnheader" className={styles.num}>{t("folder.col.left")}</span>
+        <span role="columnheader" />
+        <span role="columnheader">{t("folder.col.status")}</span>
+        <span role="columnheader" className={styles.num}>{t("folder.col.right")}</span>
+        <span role="columnheader" />
+      </div>
     </div>
   );
 
@@ -330,6 +337,9 @@ export function FolderTab({ tab }: Props) {
           minWidth={TABLE_MIN_WIDTH}
           header={header}
           className={styles.list}
+          role={filesOnly ? "grid" : "treegrid"}
+          ariaLabel={t("folder.results")}
+          activeDescendant={activeIndex >= 0 ? `${gridId}-row-${activeIndex}` : undefined}
           onKeyDown={onKeyDown}
           renderRow={(i, style) => {
             const row = rows[i];
@@ -337,31 +347,41 @@ export function FolderTab({ tab }: Props) {
             return (
               <div
                 key={n.path}
+                id={`${gridId}-row-${i}`}
                 style={style}
+                role="row"
+                aria-selected={selected === n.path}
+                aria-level={!filesOnly ? n.depth + 1 : undefined}
+                aria-expanded={row.isDir && !filesOnly ? row.expanded : undefined}
                 className={`${styles.row} ${styles[n.status]} ${selected === n.path ? styles.selected : ""}`}
                 onClick={() => selectRow(i)}
                 onDoubleClick={() => open(row)}
                 title={n.error ?? n.path}
               >
-                <span className={styles.name} style={{ paddingLeft: filesOnly ? 8 : 8 + n.depth * 16 }}>
+                <span role="gridcell" className={styles.name} style={{ paddingLeft: filesOnly ? 8 : 8 + n.depth * 16 }}>
                   {row.isDir ? (
-                    <button className={styles.twisty} onClick={(e) => { e.stopPropagation(); toggle(n.path); }} aria-label="toggle">
+                    <button
+                      className={styles.twisty}
+                      onClick={(e) => { e.stopPropagation(); toggle(n.path); }}
+                      aria-label={t(row.expanded ? "folder.collapseRow" : "folder.expandRow", { name: n.name })}
+                      aria-expanded={row.expanded}
+                    >
                       {row.expanded ? "▾" : "▸"}
                     </button>
                   ) : (
-                    !filesOnly && <span className={styles.twisty} />
+                    !filesOnly && <span className={styles.twisty} aria-hidden="true" />
                   )}
-                  <span className={styles.icon}>{row.isDir ? "▤" : "≡"}</span>
+                  <span className={styles.icon} aria-hidden="true">{row.isDir ? "▤" : "≡"}</span>
                   <span className={styles.label}>{filesOnly ? n.path : n.name}</span>
                   {row.isDir && row.changed > 0 && <span className={styles.badge}>{t("folder.changes", { n: row.changed.toLocaleString() })}</span>}
                 </span>
-                <span className={styles.num}>{side(n.left, row.isDir)}</span>
-                <span className={styles.date}>{n.left ? formatDate(n.left.modifiedMs) : ""}</span>
-                <span className={styles.statusCell}>
+                <span role="gridcell" className={styles.num}>{side(n.left, row.isDir)}</span>
+                <span role="gridcell" className={styles.date}>{n.left ? formatDate(n.left.modifiedMs) : ""}</span>
+                <span role="gridcell" className={styles.statusCell}>
                   <StatusBadge status={n.status} settled={!model.running} />
                 </span>
-                <span className={styles.num}>{side(n.right, row.isDir)}</span>
-                <span className={styles.date}>{n.right ? formatDate(n.right.modifiedMs) : ""}</span>
+                <span role="gridcell" className={styles.num}>{side(n.right, row.isDir)}</span>
+                <span role="gridcell" className={styles.date}>{n.right ? formatDate(n.right.modifiedMs) : ""}</span>
               </div>
             );
           }}

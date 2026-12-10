@@ -12,6 +12,7 @@
   --fg-default: #1f2328;
   --fg-muted: #656d76;
   --accent: #0969da;
+  --accent-emphasis: #0969da;
   --accent-fg: #ffffff;
   --accent-subtle: #ddf4ff;
   --danger: #cf222e;
@@ -54,6 +55,7 @@
   --fg-default: #e6edf3;
   --fg-muted: #8b949e;
   --accent: #2f81f7;
+  --accent-emphasis: #1f6feb;
   --accent-fg: #ffffff;
   --accent-subtle: #121d2f;
   --danger: #f85149;

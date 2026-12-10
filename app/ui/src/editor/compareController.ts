@@ -65,6 +65,8 @@ export type CopyDir = RowCopyDir;
 export interface CompareSnapshot {
   dirtyLeft: boolean;
   dirtyRight: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
   chunkCount: number;
   /** 0-based index of the current difference, -1 if none selected. */
   current: number;
@@ -424,6 +426,7 @@ export class CompareController {
       b.textContent = label;
       const phrase = dir === "ltr" ? "Apply block to the right" : "Apply block to the left";
       b.title = this.opts.phrases[phrase] ?? phrase;
+      b.setAttribute("aria-label", b.title);
       b.tabIndex = -1;
       b.addEventListener("mousedown", (e) => {
         e.preventDefault();
@@ -692,6 +695,8 @@ export class CompareController {
     this.opts.onChange({
       dirtyLeft: this.dirtyLeft,
       dirtyRight: this.dirtyRight,
+      canUndo: v ? undoDepth(v.state) > 0 : false,
+      canRedo: v ? redoDepth(v.state) > 0 : false,
       chunkCount: count,
       current: this.current,
       line: line?.number ?? 1,
@@ -883,6 +888,7 @@ export class CompareController {
     if (!c) return;
     if (this.mv) {
       const [src, dst] = dir === "ltr" ? [this.mv.a, this.mv.b] : [this.mv.b, this.mv.a];
+      this.lastFocused = dst;
       dst.dispatch({ changes: this.copySpec(c, src, dst, dir), userEvent: "revert" });
     } else if (this.uv) {
       const pos = Math.min(c.fromB, this.uv.state.doc.length);
@@ -931,7 +937,10 @@ export class CompareController {
     if (this.mv) {
       const [src, dst] = dir === "ltr" ? [this.mv.a, this.mv.b] : [this.mv.b, this.mv.a];
       const specs: ChangeSpec[] = this.chunks().map((c) => this.copySpec(c, src, dst, dir));
-      if (specs.length) dst.dispatch({ changes: specs, userEvent: "revert" });
+      if (specs.length) {
+        this.lastFocused = dst;
+        dst.dispatch({ changes: specs, userEvent: "revert" });
+      }
     } else if (this.uv) {
       const orig = getOriginalDoc(this.uv.state);
       const doc = this.uv.state.doc;

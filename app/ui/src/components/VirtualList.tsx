@@ -12,13 +12,16 @@ interface Props {
   header?: ReactNode;
   overscan?: number;
   className?: string;
+  role?: string;
+  ariaLabel?: string;
+  activeDescendant?: string;
   renderRow(index: number, style: React.CSSProperties): ReactNode;
   onKeyDown?(e: React.KeyboardEvent): void;
 }
 
 /** Fixed row height windowing: only rows near the viewport are in the DOM. */
 export const VirtualList = forwardRef<VirtualListHandle, Props>(function VirtualList(
-  { count, rowHeight, minWidth, header, overscan = 8, className, renderRow, onKeyDown },
+  { count, rowHeight, minWidth, header, overscan = 8, className, role, ariaLabel, activeDescendant, renderRow, onKeyDown },
   ref,
 ) {
   const el = useRef<HTMLDivElement>(null);
@@ -61,14 +64,17 @@ export const VirtualList = forwardRef<VirtualListHandle, Props>(function Virtual
     <div
       ref={el}
       className={className}
+      role={role}
+      aria-label={ariaLabel}
+      aria-activedescendant={activeDescendant}
       tabIndex={0}
       style={{ overflow: "auto", position: "relative", flex: 1, minHeight: 0 }}
       onScroll={(e) => setTop(e.currentTarget.scrollTop)}
       onKeyDown={onKeyDown}
     >
-      <div style={{ minWidth }}>
-        {header && <div ref={headerEl} style={{ position: "sticky", top: 0, zIndex: 1 }}>{header}</div>}
-        <div style={{ height: count * rowHeight, position: "relative" }}>{rows}</div>
+      <div role={role ? "none" : undefined} style={{ minWidth }}>
+        {header && <div ref={headerEl} role={role ? "none" : undefined} style={{ position: "sticky", top: 0, zIndex: 1 }}>{header}</div>}
+        <div style={{ height: count * rowHeight, position: "relative" }} role={role ? "rowgroup" : undefined}>{rows}</div>
       </div>
     </div>
   );

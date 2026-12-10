@@ -28,7 +28,7 @@
 .row { display: grid; grid-template-columns: minmax(220px, 1fr) 84px 124px 96px 84px 124px; align-items: center; gap: 0 8px; padding-right: 12px; }
 .head { background: var(--bg-subtle); border-bottom: 1px solid var(--border); height: 26px; color: var(--fg-muted); font-size: 12px; }
 .head > :first-child { padding-left: 8px; }
-.list { background: var(--bg-canvas); outline: none; }
+.list { background: var(--bg-canvas); }
 .list .row { border-bottom: 1px solid transparent; cursor: default; }
 .list .selected { background: var(--accent-subtle); }
 .different { background: color-mix(in srgb, var(--diff-mod-line) 70%, transparent); }
