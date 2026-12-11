@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, inTauri } from "./ipc/api";
+import { api, closeWindow, inTauri } from "./ipc/api";
 import type { DiffOptions, OpenRequest, Settings, ViewMode } from "./ipc/types";
 import { resolveLang, translate, type Key, type Lang } from "./i18n";
 import { basename, errorMessage } from "./util";
@@ -42,7 +42,7 @@ export function isDirtyFileTab(tab: Tab): boolean {
   return tab.kind === "file" && (fileTabHandles.get(tab.id)?.isDirty() ?? tab.dirty);
 }
 
-/** Keep the last remaining start screen tab in place so closing never flickers or exits the window. */
+/** Keep the last remaining start screen tab in place: closing it must not flicker or close the window. */
 export function canCloseTab(tabs: readonly Tab[], tab: Tab): boolean {
   return !(tabs.length === 1 && tab.kind === "welcome");
 }
@@ -244,10 +244,13 @@ export const useStore = create<State>((set, get) => ({
     }
     fileTabHandles.delete(id);
     recompareHandles.delete(id);
+    const closesWindow = inTauri && get().tabs.length === 1;
     set((s) => {
       const idx = s.tabs.findIndex((t) => t.id === id);
       const tabs = s.tabs.filter((t) => t.id !== id);
       if (tabs.length === 0) {
+        // In the app the window closes with its last tab: leave the tabs empty meanwhile.
+        if (closesWindow) return { tabs, activeId: "" };
         const welcome: Tab = { id: nextId(), kind: "welcome", left: "", right: "" };
         return { tabs: [welcome], activeId: welcome.id };
       }
@@ -255,6 +258,10 @@ export const useStore = create<State>((set, get) => ({
       if (activeId === id) activeId = tabs[Math.min(idx, tabs.length - 1)]?.id ?? "";
       return { tabs, activeId };
     });
+    if (closesWindow && !(await closeWindow()) && get().tabs.length === 0) {
+      // The window could not be closed: never leave it empty.
+      get().newTab();
+    }
     return true;
   },
 

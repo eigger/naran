@@ -103,6 +103,22 @@ export async function onFileDrop(handler: (e: FileDropEvent) => void): Promise<U
   });
 }
 
+/**
+ * Requests closing the current window through the normal close path (so the close guard runs and
+ * the window state is saved). Resolves false when it cannot be requested, e.g. outside Tauri.
+ */
+export async function closeWindow(): Promise<boolean> {
+  if (!inTauri) return false;
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().close();
+    return true;
+  } catch (error) {
+    console.error("Could not close the window", error);
+    return false;
+  }
+}
+
 /** Intercepts the window close request (used to warn about unsaved changes). */
 export async function guardWindowClose(canClose: () => Promise<boolean> | boolean): Promise<Unlisten> {
   if (!inTauri) {

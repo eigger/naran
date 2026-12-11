@@ -114,7 +114,7 @@ describe("save and close", () => {
     expect(useStore.getState().activeId).toBe(second.id);
   });
 
-  it("replaces a sole clean file tab with a fresh welcome tab on close", async () => {
+  it("outside Tauri, replaces a sole clean file tab with a fresh welcome tab on close", async () => {
     const cleanFile: Tab = { id: "only-file", kind: "file", left: "a", right: "b", dirty: false, mode: "split", options: NO_DIFF_OPTIONS };
     useStore.setState({ tabs: [cleanFile], activeId: cleanFile.id });
 
