@@ -75,7 +75,7 @@ describe("TabBar close controls", () => {
     expect(closeButtons(host)).toHaveLength(2);
   });
 
-  it("closes a sole file tab into a welcome tab whose close button is hidden", async () => {
+  it("outside Tauri, closes a sole file tab into a welcome tab whose close button is hidden", async () => {
     const file: Tab = { id: "sole-file", kind: "file", left: "left.txt", right: "right.txt", dirty: false, mode: "split", options: NO_DIFF_OPTIONS };
     useStore.setState({ tabs: [file], activeId: file.id });
     const host = await renderTabBar();

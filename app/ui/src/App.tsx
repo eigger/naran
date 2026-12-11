@@ -86,7 +86,7 @@ export function App() {
 
     keep(events.onFolderResult((e) => dispatchFolderEvent(e)));
     keep(events.onFolderProgress((p) => dispatchFolderEvent({ ...p, type: "progress" })));
-    keep(guardWindowClose(() => useStore.getState().tryCloseAll()));
+    keep(guardWindowClose(() => useStore.getState().canCloseWindow()));
     const onFocus = () => {
       if (!useStore.getState().dialog) void useStore.getState().loadSettings();
     };
