@@ -1,9 +1,20 @@
-// NaranShell: Windows 11 Explorer context menu for Naran (IExplorerCommand + WRL).
+// NaranShell: Explorer context menu for Naran (IExplorerCommand + WRL).
 //
-// Two top-level verbs are registered in packaging/msix/AppxManifest.xml:
+// Two top-level verbs:
 //   CompareTwoCommand - visible when exactly 2 items of the same kind are selected
 //   NaranMenuCommand  - visible when exactly 1 item is selected; has sub commands
 //                       (select as left / compare with left / clear)
+//
+// Two registration paths reach the same classes (docs/05-shell-integration.md, D-012):
+//   1. Windows 11 first menu: packaging/msix/AppxManifest.xml (windows.fileExplorerContextMenus +
+//      packaged COM surrogate). The classes run in dllhost.exe with the package identity. The CLSIDs
+//      are the uuid() values on the classes below.
+//   2. Classic menu ("Show more options" / Shift+F10): naran-setup.ps1 writes HKCU
+//      Software\Classes\{*,Directory}\shell\<verb> with ExplorerCommandHandler = a separate CLSID
+//      (kClassicCompare / kClassicMenu) whose InprocServer32 points at this DLL. DllGetClassObject maps
+//      those CLSIDs to the same classes. This path runs IN-PROC inside explorer.exe (and inside any
+//      app's file dialog), so the stability rules below matter even more.
+//   Neither CLSID set may ever change after release.
 //
 // Rules (docs/05-shell-integration.md):
 //   * never read file contents, only paths and the folder/file attribute
@@ -559,9 +570,19 @@ protected:
 CoCreatableClass(CompareTwoCommand)
 CoCreatableClass(NaranMenuCommand)
 
+// CLSIDs for the classic menu (in-proc, registered under HKCU\Software\Classes\CLSID by
+// naran-setup.ps1). They are NOT in the sparse package. Never change them.
+//   {8FD5F688-9278-4FEB-93BC-952B72F6EC22} -> CompareTwoCommand
+//   {F455B408-D37E-42EA-83B8-5287EFD266AD} -> NaranMenuCommand
+const GUID kClassicCompare = {0x8FD5F688, 0x9278, 0x4FEB, {0x93, 0xBC, 0x95, 0x2B, 0x72, 0xF6, 0xEC, 0x22}};
+const GUID kClassicMenu = {0xF455B408, 0xD37E, 0x42EA, {0x83, 0xB8, 0x52, 0x87, 0xEF, 0xD2, 0x66, 0xAD}};
+
 STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* ppv) {
     try {
-        return Module<InProc>::GetModule().GetClassObject(rclsid, riid, ppv);
+        auto& module = Module<InProc>::GetModule();
+        if (IsEqualCLSID(rclsid, kClassicCompare)) return module.GetClassObject(__uuidof(CompareTwoCommand), riid, ppv);
+        if (IsEqualCLSID(rclsid, kClassicMenu)) return module.GetClassObject(__uuidof(NaranMenuCommand), riid, ppv);
+        return module.GetClassObject(rclsid, riid, ppv);
     } catch (...) {
         return E_FAIL;
     }

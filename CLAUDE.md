@@ -5,7 +5,7 @@ Naran(나란): "GitHub처럼 보이고, Beyond Compare처럼 일하는" Windows 
 
 ## 시작 전에 읽을 것
 
-1. `docs/00-decisions.md`: 확정된 결정 (D-001 ~ D-008). 여기 있는 결정은 다시 논의하지 않습니다.
+1. `docs/00-decisions.md`: 확정된 결정 (D-001 ~ D-012). 여기 있는 결정은 다시 논의하지 않습니다.
 2. `docs/08-roadmap.md`: 초기 베타 준비 상태와 이후 할 일
 3. 작업 영역에 맞는 문서: 아키텍처 `03`, UI `04`, 우클릭 메뉴 `05`, 비교 엔진 `06`, 설치·배포 `07`
 4. `spikes/*/RESULT.md`: 기술 검증 결과. 아래 "검증에서 확정된 규칙"의 근거
@@ -40,10 +40,14 @@ spikes/               기술 검증 코드 (참고용, 제품 코드 아님)
 - Windows 11 빌드 26300 이상에서는 기본적으로 "앱 확장" 하위 메뉴에 들어가고, 사용자가 설정에서 켜야 첫 메뉴에 나옵니다. **앱이 자동으로 켤 방법은 없습니다** (레지스트리 값은 효과 없음). 설치 마지막에 묻고 `ms-settings:personalization-contextmenu`를 엽니다 (D-008).
 - 패키지 이름과 게시자(`CN=Naran`)를 바꾸면 사용자의 "앱 확장" 설정이 초기화됩니다. 바꾸지 않습니다.
 - 셸 확장의 "왼쪽으로 선택" 상태는 `HKCU\Software\Naran`에 둡니다.
+- 기존 메뉴("추가 옵션 표시")는 패키지 CLSID로는 표시되지 않습니다. HKCU `shell` 동사의 `ExplorerCommandHandler`에 **별도의 in-proc CLSID**(`HKCU\Software\Classes\CLSID\{...}\InprocServer32` → `NaranShell.dll`)를 써야 합니다 (D-012). 패키지 CLSID를 거기에 재사용하지 않습니다.
+- 기존 메뉴용 CLSID(`{8FD5F688-...}`, `{F455B408-...}`)도 패키지용처럼 출시 후 **절대 바꾸지 않습니다**. 이 경로의 DLL은 explorer.exe 안에서 실행되므로 파일을 읽지 않고 모든 COM 진입점에서 예외를 잡는 규칙이 더 중요합니다.
+- 관리자 권한으로 실행 중인 탐색기는 HKCU의 COM 등록을 무시합니다 (기존 메뉴가 안 보이면 먼저 확인).
+- Claude의 도구(이 데스크톱 앱)가 하는 레지스트리 쓰기는 가상화될 수 있습니다. 셸 등록 테스트는 사용자의 실제 터미널에서 실행하게 안내합니다.
 
 ### 설치·업데이트 (Spike 3)
 - Tauri NSIS `currentUser` 설치, 위치 `%LOCALAPPDATA%\Naran`. 사용자 데이터는 `%APPDATA%\Naran` (설치 폴더와 섞지 않음).
-- 설치 훅 순서: 잠긴 `NaranShell.dll` 이름 바꾸기 → 파일 복사 → 인증서 신뢰(없을 때만, `certutil` 상승 실행) → `Add-AppxPackage -ExternalLocation ... -ForceUpdateFromAnyVersion` → 첫 설치일 때만 설정 안내.
+- 설치 훅 순서: 잠긴 `NaranShell.dll` 이름 바꾸기 → 파일 복사 → 기존 메뉴 HKCU 등록(`classic-register`, 인증서·패키지 불필요) → 인증서 신뢰(없을 때만, `certutil` 상승 실행) → `Add-AppxPackage -ExternalLocation ... -ForceUpdateFromAnyVersion` → 첫 설치일 때만 설정 안내.
 - 업데이트(`/P /UPDATE`)에는 관리자 권한이 필요 없어야 합니다.
 - 인증서 제거는 질문 창이 아니라 **기본값이 꺼진 체크박스**로 묻습니다 (새 설치본을 직접 실행하면 이전 버전 제거 프로그램이 일반 제거처럼 실행되기 때문).
 - 관리자 계정 + UAC 기본값에서는 인증서 등록 때 확인 창이 뜨지 않습니다. 설치 화면에 등록 사실을 문구로 보여 줍니다.
