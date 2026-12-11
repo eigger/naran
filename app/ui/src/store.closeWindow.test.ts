@@ -41,10 +41,10 @@ describe("closing the last tab inside Tauri", () => {
   it("asks once for a discarded dirty last tab, then closes without a second prompt", async () => {
     const tab = fileTab("dirty", true);
     useStore.setState({ tabs: [tab], activeId: tab.id });
-    let prompts = 0;
+    let guardResult: boolean | undefined;
     closeWindow.mockImplementation(async () => {
       // Stands in for the close guard, which asks about whatever dirty tabs remain.
-      if (useStore.getState().tabs.some((t) => t.kind === "file" && t.dirty)) prompts++;
+      guardResult = await useStore.getState().canCloseWindow();
       return true;
     });
 
@@ -53,7 +53,8 @@ describe("closing the last tab inside Tauri", () => {
     if (dialog?.kind !== "dirty") throw new Error("missing close confirmation");
     dialog.resolve("discard");
     await expect(close).resolves.toBe(true);
-    expect(prompts).toBe(0);
+    expect(guardResult).toBe(true);
+    expect(useStore.getState().dialog).toBeNull();
     expect(closeWindow).toHaveBeenCalledOnce();
     expect(useStore.getState().tabs).toEqual([]);
   });
@@ -81,5 +82,41 @@ describe("closing the last tab inside Tauri", () => {
     expect(tabs).toHaveLength(1);
     expect(tabs[0].kind).toBe("welcome");
     expect(useStore.getState().activeId).toBe(tabs[0].id);
+  });
+
+  it("refuses the close when a tab arrived after the last one was closed", async () => {
+    const tab = fileTab("only");
+    const arrived = fileTab("arrived");
+    useStore.setState({ tabs: [tab], activeId: tab.id });
+    closeWindow.mockImplementation(async () => {
+      useStore.setState({ tabs: [arrived], activeId: arrived.id });
+      return true;
+    });
+
+    await useStore.getState().closeTab(tab.id);
+    await expect(useStore.getState().canCloseWindow()).resolves.toBe(false);
+    expect(useStore.getState().tabs).toEqual([arrived]);
+  });
+});
+
+describe("canCloseWindow", () => {
+  it("allows closing in the normal case", async () => {
+    const tab = fileTab("clean");
+    useStore.setState({ tabs: [tab], activeId: tab.id });
+    await expect(useStore.getState().canCloseWindow()).resolves.toBe(true);
+    expect(useStore.getState().tabs).toEqual([tab]);
+  });
+
+  it("adds a welcome tab when a declined close leaves no tabs", async () => {
+    useStore.setState({ tabs: [], activeId: "" });
+    useStore.setState({ tryCloseAll: async () => false });
+    try {
+      await expect(useStore.getState().canCloseWindow()).resolves.toBe(false);
+      expect(useStore.getState().tabs).toHaveLength(1);
+      expect(useStore.getState().tabs[0].kind).toBe("welcome");
+    } finally {
+      const { tryCloseAll } = (await import("./store")).useStore.getInitialState();
+      useStore.setState({ tryCloseAll });
+    }
   });
 });

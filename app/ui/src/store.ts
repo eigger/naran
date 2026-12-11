@@ -111,6 +111,8 @@ interface State {
   setDiffOptions(id: string, options: DiffOptions): void;
   closeTab(id: string): Promise<boolean>;
   tryCloseAll(): Promise<boolean>;
+  /** Close guard decision of the window: tryCloseAll plus the empty-window and late-tab protections. */
+  canCloseWindow(): Promise<boolean>;
   /** Saves every modified file tab. Resolves false if any save failed or was declined. */
   saveAll(): Promise<boolean>;
   openFileCompare(left: string, right: string, replaceId?: string): void;
@@ -131,6 +133,8 @@ const nextId = () => `t${++seq}`;
 let toastSeq = 0;
 let pendingSettingsSave = Promise.resolve();
 let savingAll = false;
+/** Set while the window close requested by closing the last tab is being decided. */
+let closingForLastTab = false;
 
 export async function flushSettingsWrites(): Promise<void> {
   let pending: Promise<void>;
@@ -258,11 +262,26 @@ export const useStore = create<State>((set, get) => ({
       if (activeId === id) activeId = tabs[Math.min(idx, tabs.length - 1)]?.id ?? "";
       return { tabs, activeId };
     });
-    if (closesWindow && !(await closeWindow()) && get().tabs.length === 0) {
-      // The window could not be closed: never leave it empty.
-      get().newTab();
+    if (closesWindow) {
+      closingForLastTab = true;
+      if (!(await closeWindow())) {
+        // The window could not be closed: never leave it empty.
+        closingForLastTab = false;
+        if (get().tabs.length === 0) get().newTab();
+      }
     }
     return true;
+  },
+
+  async canCloseWindow() {
+    const ok = await get().tryCloseAll();
+    const wasClosingForLastTab = closingForLastTab;
+    closingForLastTab = false;
+    // A request that opened a tab after the last one was closed must not be dropped.
+    if (ok && wasClosingForLastTab && get().tabs.length > 0) return false;
+    // A declined close must not leave an empty window.
+    if (!ok && get().tabs.length === 0) get().newTab();
+    return ok;
   },
 
   async tryCloseAll() {

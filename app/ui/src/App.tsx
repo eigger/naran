@@ -86,12 +86,7 @@ export function App() {
 
     keep(events.onFolderResult((e) => dispatchFolderEvent(e)));
     keep(events.onFolderProgress((p) => dispatchFolderEvent({ ...p, type: "progress" })));
-    keep(guardWindowClose(async () => {
-      const ok = await useStore.getState().tryCloseAll();
-      // A declined close after the last tab was removed must not leave an empty window.
-      if (!ok && useStore.getState().tabs.length === 0) useStore.getState().newTab();
-      return ok;
-    }));
+    keep(guardWindowClose(() => useStore.getState().canCloseWindow()));
     const onFocus = () => {
       if (!useStore.getState().dialog) void useStore.getState().loadSettings();
     };
