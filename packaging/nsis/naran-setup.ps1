@@ -83,17 +83,29 @@ try {
         }
         'classic-unregister' {
             $classes = Open-Classes $true
+            $myDll = Join-Path $dir 'NaranShell.dll'
+            $classicClsids = @($classicVerbs | ForEach-Object { $_.Clsid })
             foreach ($v in $classicVerbs) {
                 foreach ($t in $classicTypes) {
-                    # Remove a verb only if it still points at our CLSID (never delete somebody else's key).
+                    # Remove a verb only if it still points at a Naran classic CLSID.
                     $k = $classes.OpenSubKey("$t\shell\$($v.Verb)")
                     if ($k) {
                         $h = $k.GetValue('ExplorerCommandHandler')
                         $k.Close()
-                        if ($h -eq $v.Clsid) { $classes.DeleteSubKeyTree("$t\shell\$($v.Verb)", $false) }
+                        if ($classicClsids -contains $h) { $classes.DeleteSubKeyTree("$t\shell\$($v.Verb)", $false) }
+                        else { Log "skip verb $t\shell\$($v.Verb): handler is '$h'" }
                     }
                 }
-                $classes.DeleteSubKeyTree("CLSID\$($v.Clsid)", $false)
+                # Remove the CLSID only if its InprocServer32 is this install's DLL (case-insensitive).
+                $k = $classes.OpenSubKey("CLSID\$($v.Clsid)\InprocServer32")
+                if ($k) {
+                    $p = [string]$k.GetValue('')
+                    $k.Close()
+                    if ($p -ieq $myDll) { $classes.DeleteSubKeyTree("CLSID\$($v.Clsid)", $false) }
+                    else { Log "skip CLSID $($v.Clsid): InprocServer32 is '$p', not '$myDll'" }
+                } else {
+                    $classes.DeleteSubKeyTree("CLSID\$($v.Clsid)", $false)   # no server key: nothing of another install to protect
+                }
             }
             $classes.Close()
             Log 'removed classic menu keys'

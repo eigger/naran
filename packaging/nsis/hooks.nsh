@@ -256,7 +256,8 @@ UninstPage custom un.NaranCertPageCreate un.NaranCertPageLeave
   ${EndIf}
 
   ; Explorer runs the shell extension in a COM surrogate (dllhost.exe), and with the classic menu
-  ; (D-012) explorer.exe itself loads it in-proc. Either may still have the old DLL loaded. A loaded DLL cannot be overwritten but it can be renamed. Old copies are removed here.
+  ; (D-012) explorer.exe itself loads it in-proc. Either may still have the old DLL loaded.
+  ; A loaded DLL cannot be overwritten but it can be renamed. Old copies are removed here.
   Delete "$INSTDIR\NaranShell.dll.*.old"
   ${If} ${FileExists} "$INSTDIR\NaranShell.dll"
     System::Call 'kernel32::GetTickCount() i .s'
@@ -368,6 +369,9 @@ UninstPage custom un.NaranCertPageCreate un.NaranCertPageLeave
     ; Real uninstall (not the first half of an upgrade or reinstall).
     ; Safety net for the classic menu keys (normally removed by PREUNINSTALL already). The installer is a
     ; 32-bit process, so select the 64-bit registry view that the 64-bit explorer.exe reads.
+    ; The key names below are Naran-only, so deleting them unconditionally is intended. This is only right
+    ; for a real uninstall; with two side-by-side installs the other install would lose its keys too
+    ; (accepted, side-by-side installs are not supported).
     SetRegView 64
     DeleteRegKey HKCU "Software\Classes\*\shell\NaranCompare"
     DeleteRegKey HKCU "Software\Classes\*\shell\NaranMenu"
