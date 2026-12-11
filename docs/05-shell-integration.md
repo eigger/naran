@@ -9,7 +9,7 @@ Windows 11 탐색기에서 우클릭했을 때 **처음 뜨는 새 메뉴**에 N
 | 메뉴 | 등록 방법 | Naran 대응 |
 |---|---|---|
 | 새 메뉴 (첫 화면) | `IExplorerCommand` COM 객체 **+ 패키지 ID** | **필수 (주 경로)** |
-| 기존 메뉴 ("추가 옵션 표시") | 레지스트리 `shell` 동사 또는 `IContextMenu` | 패키지 매니페스트로 등록한 확장이 함께 표시됨 |
+| 기존 메뉴 ("추가 옵션 표시") | 레지스트리 `shell` 동사 + `ExplorerCommandHandler`(in-proc CLSID) 또는 `IContextMenu` | **지원 ([D-012](00-decisions.md#d-012-기존-우클릭-메뉴추가-옵션-표시-hkcu-in-proc-clsid)).** 패키지 매니페스트로 등록한 확장은 기존 메뉴에 **표시되지 않으므로** HKCU에 따로 등록 |
 
 레지스트리만으로는 새 메뉴에 절대 올라가지 않습니다. 따라서 Naran은 setup.exe 설치 시 **Sparse Package**를 등록해 패키지 ID를 얻습니다 ([D-006](00-decisions.md#d-006-설치-방식-setupexe--sparse-package), [07 문서](07-packaging.md)).
 
@@ -36,6 +36,35 @@ shell/NaranShell/
   - 이 설정은 앱이 쓸 수 있는 레지스트리에 없어서 **자동으로 켤 수 없습니다** (검증함). Naran도 대신 바꾸지 않습니다.
   - 설치 마지막 화면에서 물어보고, 원하면 `ms-settings:personalization-contextmenu`(개인 설정 > 상황에 맞는 메뉴)를 열어 안내합니다. 앱 설정 화면에도 같은 버튼을 둡니다. → [D-008](00-decisions.md#d-008-앱-확장-첫-메뉴-표시-물어보고-설정-페이지를-연다)
   - 아래 표의 메뉴는 기본 상태에서는 `앱 확장 ▸` 안에, 스위치를 켜면 첫 메뉴에 표시됩니다.
+
+## 기존 메뉴("추가 옵션 표시") 등록
+
+[D-012](00-decisions.md#d-012-기존-우클릭-메뉴추가-옵션-표시-hkcu-in-proc-clsid)에 따라 같은 `NaranShell.dll`을 HKCU에 한 번 더 등록합니다. 설치·업데이트 때 `naran-setup.ps1 classic-register`가 쓰고, 제거 때 `classic-unregister`가 지웁니다 (관리자 권한 불필요, 인증서·패키지와 무관).
+
+| 키 | 값 |
+|---|---|
+| `HKCU\Software\Classes\*\shell\NaranCompare`, `...\Directory\shell\NaranCompare` | `ExplorerCommandHandler` = `{8FD5F688-9278-4FEB-93BC-952B72F6EC22}`, `MultiSelectModel` = `Player` |
+| `HKCU\Software\Classes\*\shell\NaranMenu`, `...\Directory\shell\NaranMenu` | `ExplorerCommandHandler` = `{F455B408-D37E-42EA-83B8-5287EFD266AD}`, `MultiSelectModel` = `Player` |
+| `HKCU\Software\Classes\CLSID\{위 CLSID}\InprocServer32` | 기본값 = `NaranShell.dll` 전체 경로, `ThreadingModel` = `Apartment` |
+
+- `DllGetClassObject`가 `{8FD5F688-...}`는 `CompareTwoCommand`로, `{F455B408-...}`는 `NaranMenuCommand`로 연결합니다. 패키지 CLSID(`AD28503F-...`, `10EBCFCB-...`)는 그대로입니다. 두 벌 모두 절대 바꾸지 않습니다.
+- 이 경로의 DLL은 **탐색기 프로세스 안에서(in-proc)** 실행됩니다. 아래 안정성 원칙이 그대로, 더 엄격하게 적용됩니다.
+- 설치 프로그램은 32비트 프로세스이므로 스크립트는 항상 **64비트 레지스트리 뷰**(`RegistryView.Registry64`)에 씁니다. 64비트 탐색기는 `Wow6432Node`를 읽지 않습니다.
+- 새 메뉴(첫 화면)에서는 HKCU `shell` 동사가 표시되지 않으므로 항목이 중복되지 않습니다.
+
+### 검증 결과 (Windows 11 빌드 26300, 관리자 권한이 아닌 탐색기)
+
+| 시도 | 결과 |
+|---|---|
+| 패키지 `IExplorerCommand` 동사 | 기존 메뉴에 **안 보임** |
+| HKCU `shell` 동사 + `ExplorerCommandHandler` = 패키지 CLSID | **안 보임** (기존 메뉴는 패키지 dllhost 클래스를 쓰지 않음) |
+| HKCU `shell` 동사 + `ExplorerCommandHandler` = 새 in-proc CLSID (`InprocServer32`) | **표시됨.** 동적 제목과 하위 메뉴 정상, 실행 시 `naran.exe`가 올바르게 시작 |
+
+### 문제 해결
+
+- **탐색기가 관리자 권한으로 실행 중이면 메뉴가 안 보입니다.** 상승된 `explorer.exe`는 HKCU의 COM 등록을 무시합니다 (테스트 중 확인). 일반 권한 탐색기에서 확인합니다.
+- 업데이트 직후 이전 메뉴가 보이면 탐색기가 이전 DLL을 잡고 있는 것입니다. 탐색기를 다시 시작하거나 로그오프합니다.
+- 로그: `%LOCALAPPDATA%\Naran\logs\setup.log`(등록), `shell.log`(메뉴 동작).
 
 ## 메뉴 동작 규칙
 
@@ -78,7 +107,7 @@ naran.exe merge   "<base>" "<local>" "<remote>"      (P1)
 
 ## 안정성 원칙 (탐색기를 죽이지 않기)
 
-1. 셸 확장 안에서는 **파일을 읽지 않습니다** (경로 문자열만 다룸)
+1. 셸 확장 안에서는 **파일을 읽지 않습니다** (경로 문자열만 다룸). 기존 메뉴 경로에서는 DLL이 explorer.exe와 다른 앱의 파일 대화상자 안에서 실행되므로 특히 중요합니다
 2. 모든 COM 메서드는 `try/catch`로 감싸고, 예외를 밖으로 던지지 않음
 3. 네트워크 경로나 느린 드라이브에 대해 속성 조회를 최소화합니다 (파일/폴더 구분만)
 4. 외부 의존성 없이 C++/WinRT와 Win32만 사용
@@ -114,7 +143,7 @@ CLSID는 구현 단계에서 생성해 고정하고, 이후에는 절대 바꾸�
 ## 포터블 버전
 
 - 포터블 ZIP은 Sparse Package를 등록하지 않으므로 새 메뉴에 나오지 않습니다.
-- 설정에서 "기존 메뉴에 등록" 버튼을 제공해 `HKCU\Software\Classes\*\shell\Naran`에 등록합니다 (관리자 권한 불필요, "추가 옵션 표시" 안에만 표시).
+- 설정에서 "기존 메뉴에 등록" 버튼을 제공해 위의 [기존 메뉴 등록](#기존-메뉴추가-옵션-표시-등록)과 같은 HKCU 키를 쓰는 것을 검토합니다 (관리자 권한 불필요, "추가 옵션 표시" 안에만 표시). `InprocServer32`는 포터블 폴더의 `NaranShell.dll`을 가리키므로 폴더를 옮기면 다시 등록해야 합니다.
 
 ## macOS: Finder 빠른 동작
 

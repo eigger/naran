@@ -5,11 +5,20 @@
 ;
 ; Install  : PREINSTALL  Windows 11 check, move a loaded NaranShell.dll aside
 ;            (Tauri copies the files)
-;            POSTINSTALL trust cert only if missing (elevated certutil) -> Add-AppxPackage
+;            POSTINSTALL classic menu (HKCU only, always) -> trust cert only if missing (elevated certutil)
+;                        -> Add-AppxPackage (Windows 11 first menu)
 ;            PREFINISHPAGE adds a page "show Naran in the first context menu" (first install only, D-008)
 ; Uninstall: page "also remove the certificate" (checkbox, default OFF; skipped for upgrades)
-;            PREUNINSTALL unregister package (+ optional cert removal), POSTUNINSTALL clean up
-; Update (/P /UPDATE) never needs administrator rights: the certificate is already trusted.
+;            PREUNINSTALL remove classic menu keys, unregister package (+ optional cert removal),
+;            POSTUNINSTALL clean up (also deletes the classic menu HKCU keys again as a safety net)
+; Update (/P /UPDATE) never needs administrator rights: the certificate is already trusted, and the
+; classic menu is written to HKCU only.
+;
+; Classic menu (D-012, "Show more options"): NaranShell.dll is registered in-proc under HKCU, so
+; explorer.exe itself (and any app's file dialog) loads it. That is why PREINSTALL/PREUNINSTALL rename
+; a locked NaranShell.dll aside; the already loaded copy keeps running until Explorer restarts or the
+; user signs out, the new DLL is picked up after that. The classic menu does not need the certificate or
+; the package, so it is registered even when the package step fails or the certificate is declined.
 ;
 ; Helper script: naran-setup.ps1 (installed next to naran.exe). Log: %LOCALAPPDATA%\Naran\logs\setup.log
 ;
@@ -246,8 +255,8 @@ UninstPage custom un.NaranCertPageCreate un.NaranCertPageLeave
     ${EndIf}
   ${EndIf}
 
-  ; Explorer runs the shell extension in a COM surrogate (dllhost.exe) that may still have the old
-  ; DLL loaded. A loaded DLL cannot be overwritten but it can be renamed. Old copies are removed here.
+  ; Explorer runs the shell extension in a COM surrogate (dllhost.exe), and with the classic menu
+  ; (D-012) explorer.exe itself loads it in-proc. Either may still have the old DLL loaded. A loaded DLL cannot be overwritten but it can be renamed. Old copies are removed here.
   Delete "$INSTDIR\NaranShell.dll.*.old"
   ${If} ${FileExists} "$INSTDIR\NaranShell.dll"
     System::Call 'kernel32::GetTickCount() i .s'
@@ -260,6 +269,17 @@ UninstPage custom un.NaranCertPageCreate un.NaranCertPageLeave
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro NARAN_LANG
   StrCpy $NaranGuideShow 0
+
+  ; Classic menu first: HKCU only, no certificate, no package, no administrator rights. A failure here
+  ; must not stop the package registration below, so it is only reported in the install log.
+  !insertmacro NARAN_TXT $NaranTxt "기존 우클릭 메뉴('추가 옵션 표시')에 등록합니다" "Registering the classic context menu ('Show more options')"
+  DetailPrint "$NaranTxt"
+  nsExec::ExecToLog '${NARAN_PS} classic-register'
+  Pop $NaranRc
+  ${If} $NaranRc != 0
+    !insertmacro NARAN_TXT $NaranTxt "기존 우클릭 메뉴 등록에 실패했습니다 (로그: %LOCALAPPDATA%\Naran\logs\setup.log)" "Registering the classic context menu failed (log: %LOCALAPPDATA%\Naran\logs\setup.log)"
+    DetailPrint "$NaranTxt"
+  ${EndIf}
 
   nsExec::ExecToLog '${NARAN_PS} cert-check'
   Pop $NaranRc
@@ -307,7 +327,9 @@ UninstPage custom un.NaranCertPageCreate un.NaranCertPageLeave
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-  ; Removes the context menu entry immediately.
+  ; Removes the context menu entries immediately: classic menu (HKCU) first, then the package.
+  nsExec::ExecToLog '${NARAN_PS} classic-unregister'
+  Pop $NaranRc
   nsExec::ExecToLog '${NARAN_PS} unregister'
   Pop $NaranRc
 
@@ -344,6 +366,15 @@ UninstPage custom un.NaranCertPageCreate un.NaranCertPageLeave
   ${If} $UpdateMode <> 1
   ${AndIf} $NaranUpg <> 1
     ; Real uninstall (not the first half of an upgrade or reinstall).
+    ; Safety net for the classic menu keys (normally removed by PREUNINSTALL already). The installer is a
+    ; 32-bit process, so select the 64-bit registry view that the 64-bit explorer.exe reads.
+    SetRegView 64
+    DeleteRegKey HKCU "Software\Classes\*\shell\NaranCompare"
+    DeleteRegKey HKCU "Software\Classes\*\shell\NaranMenu"
+    DeleteRegKey HKCU "Software\Classes\Directory\shell\NaranCompare"
+    DeleteRegKey HKCU "Software\Classes\Directory\shell\NaranMenu"
+    DeleteRegKey HKCU "Software\Classes\CLSID\{8FD5F688-9278-4FEB-93BC-952B72F6EC22}"
+    DeleteRegKey HKCU "Software\Classes\CLSID\{F455B408-D37E-42EA-83B8-5287EFD266AD}"
     ; Shell extension state ("selected left") lives in HKCU\Software\Naran\Shell.
     DeleteRegKey HKCU "Software\Naran\Shell"
     SetShellVarContext current

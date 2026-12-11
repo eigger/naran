@@ -39,27 +39,29 @@ winget 등록은 선택 사항입니다. 자체 서명 인증서로는 winget �
 ### 설치 단계 (NSIS 설치 스크립트)
 
 1. Windows 버전 확인: 빌드 22621 미만이면 안내 후 종료
-2. 설치 전 훅: 기존 `NaranShell.dll`이 탐색기에 올라가 잠겨 있을 수 있으므로 이름을 바꿔 둠 (`NaranShell.dll.<번호>.old`, 다음 설치 때 삭제)
+2. 설치 전 훅: 기존 `NaranShell.dll`이 탐색기(기존 메뉴는 explorer.exe 안에서 로드, D-012)나 dllhost에 올라가 잠겨 있을 수 있으므로 이름을 바꿔 둠 (`NaranShell.dll.<번호>.old`, 다음 설치 때 삭제)
 3. 파일 복사 → `%LOCALAPPDATA%\Naran`
-4. 인증서 신뢰 등록 (**이 단계만 관리자 권한**):
+4. 기존 메뉴("추가 옵션 표시") 등록: `naran-setup.ps1 classic-register`가 HKCU에 `shell` 동사와 in-proc CLSID를 씀 ([D-012](00-decisions.md#d-012-기존-우클릭-메뉴추가-옵션-표시-hkcu-in-proc-clsid)). 관리자 권한, 인증서, 패키지가 필요 없고 업데이트 때도 다시 씀. 실패해도 설치는 계속하고 로그만 남김
+5. 인증서 신뢰 등록 (**이 단계만 관리자 권한**):
    - `naran.cer`가 `LocalMachine\TrustedPeople`에 이미 있으면 건너뜀 (업데이트 시 UAC 없음)
    - 없으면 상승된 권한으로 `certutil -addstore TrustedPeople naran.cer` 실행. 일반 계정은 관리자 비밀번호를 묻고, 관리자 계정은 UAC 기본값에서 확인 창 없이 승인됨 (`certutil`이 Windows 프로그램이라서). 그래서 설치 화면에 "Naran 인증서를 신뢰 목록에 등록합니다"를 표시
-   - 거절하면: 5단계를 건너뛰고 기존 메뉴("추가 옵션 표시")에만 등록한 뒤 안내
-5. Sparse Package 등록 (Spike 3은 PowerShell 사용, 제품은 앱 자체의 `PackageManager` API 호출 검토). 업데이트 때는 같은 명령이 새 버전으로 업그레이드함 (약 0.5초):
+   - 거절하면: 6단계(Sparse Package)를 건너뛰고 안내. 기존 메뉴("추가 옵션 표시")는 4단계에서 이미 등록되어 동작함
+6. Sparse Package 등록 (Spike 3은 PowerShell 사용, 제품은 앱 자체의 `PackageManager` API 호출 검토). 업데이트 때는 같은 명령이 새 버전으로 업그레이드함 (약 0.5초):
    ```powershell
    Add-AppxPackage -Path "$dir\NaranIdentity.msix" -ExternalLocation "$dir" -ForceUpdateFromAnyVersion
    ```
-6. 시작 메뉴 바로가기 생성
-7. `naran` 명령을 쓸 수 있도록 App Execution Alias 등록 (Sparse Package 매니페스트에 포함)
-8. 마지막 화면: "탐색기 우클릭 첫 메뉴에 Naran 표시하기 (권장)" 체크박스. 체크하면 `ms-settings:personalization-contextmenu`를 열고 "앱 확장을 펼치고 Naran을 켜세요" 안내를 띄움. "앱 확장" 카드는 접힌 상태로 열리므로 안내에 "앱 확장을 눌러 펼치기"를 포함하고, 직접 찾아가는 경로(시작 → 설정 → 개인 설정 → 상황에 맞는 메뉴)도 함께 적음 ([D-008](00-decisions.md#d-008-앱-확장-첫-메뉴-표시-물어보고-설정-페이지를-연다)). 업데이트 설치 때는 표시하지 않음
+7. 시작 메뉴 바로가기 생성
+8. `naran` 명령을 쓸 수 있도록 App Execution Alias 등록 (Sparse Package 매니페스트에 포함)
+9. 마지막 화면: "탐색기 우클릭 첫 메뉴에 Naran 표시하기 (권장)" 체크박스. 체크하면 `ms-settings:personalization-contextmenu`를 열고 "앱 확장을 펼치고 Naran을 켜세요" 안내를 띄움. "앱 확장" 카드는 접힌 상태로 열리므로 안내에 "앱 확장을 눌러 펼치기"를 포함하고, 직접 찾아가는 경로(시작 → 설정 → 개인 설정 → 상황에 맞는 메뉴)도 함께 적음 ([D-008](00-decisions.md#d-008-앱-확장-첫-메뉴-표시-물어보고-설정-페이지를-연다)). 업데이트 설치 때는 표시하지 않음
 
 ### 삭제 단계
 
-1. Sparse Package 등록 해제 (`Remove-AppxPackage`) → 우클릭 메뉴 즉시 사라짐
-2. 파일 삭제
-3. 셸 확장이 쓴 `HKCU\Software\Naran` 키 삭제
-4. 설정 파일(`%APPDATA%\Naran`)은 "설정도 삭제" 체크 시에만 삭제
-5. "인증서도 제거" 체크 시 `TrustedPeople`에서 인증서 제거 (관리자 권한). **체크박스 기본값은 끔**: 새 버전 설치본을 직접 실행하면 Tauri가 이전 버전 제거 프로그램을 일반 제거와 같은 방식으로 실행하므로, 질문 창으로 물으면 업그레이드 중에도 나타남 ([Spike 3 발견 2](../spikes/03-installer/RESULT.md))
+1. 기존 메뉴 키 삭제 (`classic-unregister`): HKCU의 `shell` 동사 4개와 CLSID 2개
+2. Sparse Package 등록 해제 (`Remove-AppxPackage`) → 새 우클릭 메뉴 즉시 사라짐
+3. 파일 삭제 (탐색기가 DLL을 잡고 있으면 이름만 바꿔 남김). 실제 제거일 때는 안전장치로 1번의 HKCU 키를 한 번 더 삭제
+4. 셸 확장이 쓴 `HKCU\Software\Naran` 키 삭제
+5. 설정 파일(`%APPDATA%\Naran`)은 "설정도 삭제" 체크 시에만 삭제
+6. "인증서도 제거" 체크 시 `TrustedPeople`에서 인증서 제거 (관리자 권한). **체크박스 기본값은 끔**: 새 버전 설치본을 직접 실행하면 Tauri가 이전 버전 제거 프로그램을 일반 제거와 같은 방식으로 실행하므로, 질문 창으로 물으면 업그레이드 중에도 나타남 ([Spike 3 발견 2](../spikes/03-installer/RESULT.md))
 
 ## Sparse Package 매니페스트 (초안)
 

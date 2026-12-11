@@ -188,3 +188,17 @@ D-009의 "결정 대기" 중 macOS 파일 관리자 통합을 확정합니다.
 - **결과**: 메뉴는 우클릭 → **빠른 동작** 아래에 표시됩니다 (Windows의 "앱 확장" 기본 상태와 비슷합니다). 동작 규칙은 [05 문서](05-shell-integration.md#macos-finder-빠른-동작)를 따릅니다.
 - **다시 검토할 조건**: Developer ID를 구입하면 Finder Sync를 다시 검토합니다.
 - **Linux 파일 관리자 통합**은 계속 결정 대기입니다 (필요할 때 정합니다).
+
+## D-012. 기존 우클릭 메뉴("추가 옵션 표시"): HKCU in-proc CLSID
+
+Windows 11의 첫 메뉴는 Sparse Package의 `IExplorerCommand`로 이미 지원합니다 (D-006). 여기에 **"추가 옵션 표시"(Shift+F10) 기존 메뉴에도** 같은 동적 메뉴를 표시합니다.
+
+- **방식**: `HKCU\Software\Classes\{*, Directory}\shell\{NaranCompare, NaranMenu}`에 `ExplorerCommandHandler`(새 CLSID)와 `MultiSelectModel=Player`를 쓰고, 그 CLSID를 `HKCU\Software\Classes\CLSID\{...}\InprocServer32`(기본값 = 설치 폴더의 `NaranShell.dll`, `ThreadingModel=Apartment`)로 등록합니다. `DllGetClassObject`가 새 CLSID 두 개를 기존 `CompareTwoCommand`, `NaranMenuCommand`에 연결하므로 구현은 하나입니다.
+- **고정 CLSID** (패키지용 CLSID처럼 출시 후 절대 바꾸지 않음): `{8FD5F688-9278-4FEB-93BC-952B72F6EC22}` → `CompareTwoCommand`, `{F455B408-D37E-42EA-83B8-5287EFD266AD}` → `NaranMenuCommand`.
+- **패키지 CLSID를 재사용할 수 없는 이유**: 패키지 CLSID는 매니페스트의 COM surrogate(dllhost)로만 활성화됩니다. 기존 메뉴 동사의 `ExplorerCommandHandler`에 그 CLSID를 넣어도 표시되지 않는 것을 Windows 11 빌드 26300에서 확인했습니다. 패키지 `IExplorerCommand` 동사 자체도 기존 메뉴에는 나오지 않습니다.
+- **이 방식의 장점**: HKCU만 쓰므로 관리자 권한, 인증서, 패키지 ID가 필요 없습니다. 패키지 등록이 실패하거나 인증서를 거절해도 기존 메뉴는 동작합니다. 새 메뉴에서는 HKCU `shell` 동사가 표시되지 않으므로 항목이 중복되지 않습니다.
+- **감수하는 비용**: 이 경로에서는 DLL이 **탐색기(explorer.exe) 프로세스 안**과 다른 앱의 파일 열기·저장 대화상자 안에서 실행됩니다 (패키지 경로는 dllhost). 그래서 [05 문서의 안정성 원칙](05-shell-integration.md#안정성-원칙-탐색기를-죽이지-않기)(파일 읽지 않기, 모든 COM 진입점 예외 처리)이 더 중요해집니다. 탐색기가 DLL을 잡고 있으면 덮어쓸 수 없으므로 설치 훅이 이름을 바꿔 치우는 기존 방식으로 처리하고, 새 DLL은 탐색기를 다시 시작하거나 로그오프한 뒤 적용됩니다.
+- **검토했지만 쓰지 않은 대안**:
+  - 정적 `shell` 동사(`command` 값만 사용): 제목이 고정이라 "왼쪽으로 선택" 같은 동적 제목과 하위 메뉴를 만들 수 없어 품질이 낮아 제외했습니다.
+  - 기존 `IContextMenu`: 동작은 확인했지만 두 번째 메뉴 구현을 따로 유지해야 해서 제외했습니다.
+- **직접 확인한 결과(빌드 26300, 관리자 권한이 아닌 탐색기)**: 새 CLSID를 `ExplorerCommandHandler`로 쓴 경우 동적 제목과 하위 메뉴가 표시되고 실행도 정상이었습니다. 상세는 [05 문서](05-shell-integration.md#기존-메뉴추가-옵션-표시-등록)를 따릅니다.
