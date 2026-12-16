@@ -10,7 +10,7 @@
 
 use std::borrow::Cow;
 use std::fs;
-use std::io::Write;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use encoding_rs::{Encoding, UTF_16BE, UTF_16LE, UTF_8};
@@ -429,21 +429,32 @@ pub fn save_file_with_endings(
 }
 
 pub fn fingerprint(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 
 /// Fingerprint of a file on disk, streamed so large files are not loaded into memory; equals
 /// [`fingerprint`] of its bytes. Returns `"missing"` for a file that does not exist (the value
 /// the checked save uses as well). Opens with the default sharing, so it never blocks a writer.
 pub fn file_fingerprint(path: &Path) -> Result<String> {
-    let mut file = match fs::File::open(path) {
+    let file = match fs::File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok("missing".into()),
         Err(e) => return Err(Error::io(path, e)),
     };
+    reader_fingerprint(file).map_err(|e| Error::io(path, e))
+}
+
+fn reader_fingerprint(mut reader: impl Read) -> io::Result<String> {
     let mut digest = Sha256::new();
-    std::io::copy(&mut file, &mut digest).map_err(|e| Error::io(path, e))?;
-    Ok(format!("{:x}", digest.finalize()))
+    let mut buffer = [0; 8192];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => return Ok(hex::encode(digest.finalize())),
+            Ok(len) => digest.update(&buffer[..len]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 pub fn save_file_checked(
@@ -490,11 +501,7 @@ fn open_disk_state(path: &Path) -> Result<Option<fs::File>> {
 
 fn disk_fingerprint(path: &Path, file: Option<&mut fs::File>) -> Result<String> {
     match file {
-        Some(file) => {
-            let mut digest = Sha256::new();
-            std::io::copy(file, &mut digest).map_err(|e| Error::io(path, e))?;
-            Ok(format!("{:x}", digest.finalize()))
-        }
+        Some(file) => reader_fingerprint(file).map_err(|e| Error::io(path, e)),
         None => Ok("missing".into()),
     }
 }
@@ -875,6 +882,10 @@ mod tests {
         let path = dir.path().join("f.txt");
         assert_eq!(file_fingerprint(&path).unwrap(), "missing");
         fs::write(&path, b"hello").unwrap();
+        assert_eq!(
+            fingerprint(b"hello"),
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        );
         assert_eq!(file_fingerprint(&path).unwrap(), fingerprint(b"hello"));
     }
 
