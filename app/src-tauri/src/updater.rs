@@ -99,13 +99,14 @@ pub fn lock_running_app() -> io::Result<File> {
     }
 }
 
-fn other_instances_running() -> bool {
-    let mut system = System::new();
+fn other_instances_running() -> Result<bool, String> {
+    let mut system = System::new()
+        .map_err(|error| format!("Could not check for other Naran instances: {error}"))?;
     system.refresh_processes(ProcessesToUpdate::All, true);
     let current = std::process::id();
-    system.processes().iter().any(|(pid, process)| {
+    Ok(system.processes().iter().any(|(pid, process)| {
         pid.as_u32() != current && process.name().eq_ignore_ascii_case(APP_PROCESS_NAME)
-    })
+    }))
 }
 
 const RELEASES_URL: &str = "https://github.com/eigger/naran/releases/latest";
@@ -184,7 +185,7 @@ pub async fn download_update(state: State<'_, UpdateState>) -> Result<bool, Stri
     state.ensure_install_allowed()?;
     let mut pending = state.pending.try_lock().map_err(|e| e.to_string())?;
     let pending = pending.as_mut().ok_or("Check for an update first")?;
-    if other_instances_running() {
+    if other_instances_running()? {
         return Ok(false);
     }
     if pending.bytes.is_none() {
@@ -210,7 +211,7 @@ pub async fn install_update(state: State<'_, UpdateState>) -> Result<bool, Strin
     let pending = pending.as_ref().ok_or("Check for an update first")?;
     let bytes = pending.bytes.as_ref().ok_or("Download the update first")?;
     // Keep supporting older Naran processes, which do not hold the running lock.
-    if other_instances_running() {
+    if other_instances_running()? {
         return Ok(false);
     }
     pending.update.install(bytes).map_err(|e| e.to_string())?;

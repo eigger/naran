@@ -4,7 +4,7 @@ description = "Naran desktop app (Tauri 2 backend)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-rust-version.workspace = true
+rust-version = "1.95"
 
 [[bin]]
 name = "naran"
@@ -24,7 +24,7 @@ naran-core = { path = "../../crates/naran-core" }
 # watched file, unlike kqueue); inotify on Linux and ReadDirectoryChangesW on Windows are default.
 notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 tauri-plugin-updater = "2"
-sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 
 [dev-dependencies]
 tempfile.workspace = true
